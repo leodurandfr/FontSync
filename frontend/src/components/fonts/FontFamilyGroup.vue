@@ -418,7 +418,9 @@ onBeforeUnmount(() => {
           <div class="flex-1" />
           <!--
             Actions au survol : cœur, téléchargement, appareils, « Détails ».
-            Le cœur d'une famille aimée reste visible en permanence.
+            Le cœur d'une famille aimée reste visible en permanence ; les autres
+            actions se replient en largeur (grille 0fr → 1fr) hors survol, pour
+            que ce cœur se cale contre le bord droit au lieu de flotter seul.
           -->
           <div class="flex items-center gap-1 self-center">
             <LikeButton
@@ -431,27 +433,31 @@ onBeforeUnmount(() => {
               @toggle="toggleLike"
             />
             <div
-              class="flex items-center gap-1 opacity-100 transition-opacity sm:opacity-0 sm:focus-within:opacity-100 sm:group-hover:opacity-100"
+              class="grid grid-cols-[1fr] opacity-100 transition-[grid-template-columns,opacity] duration-200 ease-out sm:grid-cols-[0fr] sm:opacity-0 sm:focus-within:grid-cols-[1fr] sm:focus-within:opacity-100 sm:group-hover:grid-cols-[1fr] sm:group-hover:opacity-100"
             >
-              <Button
-                v-if="familyFontIds.length > 0"
-                variant="ghost"
-                size="icon-sm"
-                class="size-7 text-muted-foreground hover:text-foreground"
-                :aria-label="t('common.download')"
-                @click="handleDownloadFamily"
+              <div
+                class="-my-1 flex min-w-0 items-center gap-1 overflow-hidden py-1 pl-1"
               >
-                <Download class="size-3.5" :stroke-width="1.5" />
-              </Button>
-              <DeviceInstallSheet
-                v-if="familyFontIds.length > 0"
-                :font-ids="familyFontIds"
-                trigger-variant="icon"
-              />
-              <DetailsButton
-                v-if="family.previewFont?.id"
-                :font-id="family.previewFont.id"
-              />
+                <Button
+                  v-if="familyFontIds.length > 0"
+                  variant="ghost"
+                  size="icon-sm"
+                  class="size-7 text-muted-foreground hover:text-foreground"
+                  :aria-label="t('common.download')"
+                  @click="handleDownloadFamily"
+                >
+                  <Download class="size-3.5" :stroke-width="1.5" />
+                </Button>
+                <DeviceInstallSheet
+                  v-if="familyFontIds.length > 0"
+                  :font-ids="familyFontIds"
+                  trigger-variant="icon"
+                />
+                <DetailsButton
+                  v-if="family.previewFont?.id"
+                  :font-id="family.previewFont.id"
+                />
+              </div>
             </div>
           </div>
         </div>
