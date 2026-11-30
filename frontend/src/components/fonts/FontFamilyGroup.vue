@@ -343,15 +343,7 @@ onBeforeUnmount(() => {
         class="flex items-center gap-1 text-foreground-subtle"
         @click.prevent.stop
       >
-        <LikeButton
-          :liked="family.isLiked"
-          :class="
-            family.isLiked
-              ? ''
-              : 'opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100'
-          "
-          @toggle="toggleLike"
-        />
+        <LikeButton :liked="family.isLiked" @toggle="toggleLike" />
         <Button
           v-if="familyFontIds.length > 0"
           variant="ghost"
@@ -417,48 +409,32 @@ onBeforeUnmount(() => {
           }}</span>
           <div class="flex-1" />
           <!--
-            Actions au survol : cœur, téléchargement, appareils, « Détails ».
-            Le cœur d'une famille aimée reste visible en permanence ; les autres
-            actions se replient en largeur (grille 0fr → 1fr) hors survol, pour
-            que ce cœur se cale contre le bord droit au lieu de flotter seul.
+            Actions au survol seulement, cœur compris (même aimé) : elles
+            apparaissent toujours ensemble, à la même place.
           -->
-          <div class="flex items-center gap-1 self-center">
-            <LikeButton
-              :liked="family.isLiked"
-              :class="
-                family.isLiked
-                  ? ''
-                  : 'opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100'
-              "
-              @toggle="toggleLike"
-            />
-            <div
-              class="grid grid-cols-[1fr] opacity-100 transition-[grid-template-columns,opacity] duration-200 ease-out sm:grid-cols-[0fr] sm:opacity-0 sm:focus-within:grid-cols-[1fr] sm:focus-within:opacity-100 sm:group-hover:grid-cols-[1fr] sm:group-hover:opacity-100"
+          <div
+            class="flex items-center gap-1 self-center opacity-100 transition-opacity sm:opacity-0 sm:focus-within:opacity-100 sm:group-hover:opacity-100"
+          >
+            <LikeButton :liked="family.isLiked" @toggle="toggleLike" />
+            <Button
+              v-if="familyFontIds.length > 0"
+              variant="ghost"
+              size="icon-sm"
+              class="size-7 text-muted-foreground hover:text-foreground"
+              :aria-label="t('common.download')"
+              @click="handleDownloadFamily"
             >
-              <div
-                class="-my-1 flex min-w-0 items-center gap-1 overflow-hidden py-1 pl-1"
-              >
-                <Button
-                  v-if="familyFontIds.length > 0"
-                  variant="ghost"
-                  size="icon-sm"
-                  class="size-7 text-muted-foreground hover:text-foreground"
-                  :aria-label="t('common.download')"
-                  @click="handleDownloadFamily"
-                >
-                  <Download class="size-3.5" :stroke-width="1.5" />
-                </Button>
-                <DeviceInstallSheet
-                  v-if="familyFontIds.length > 0"
-                  :font-ids="familyFontIds"
-                  trigger-variant="icon"
-                />
-                <DetailsButton
-                  v-if="family.previewFont?.id"
-                  :font-id="family.previewFont.id"
-                />
-              </div>
-            </div>
+              <Download class="size-3.5" :stroke-width="1.5" />
+            </Button>
+            <DeviceInstallSheet
+              v-if="familyFontIds.length > 0"
+              :font-ids="familyFontIds"
+              trigger-variant="icon"
+            />
+            <DetailsButton
+              v-if="family.previewFont?.id"
+              :font-id="family.previewFont.id"
+            />
           </div>
         </div>
       </div>
