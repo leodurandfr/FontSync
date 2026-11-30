@@ -19,13 +19,26 @@ import AppKit
 /// Préférence « Toujours afficher dans le Dock » (`alwaysShowKey`) : l'app
 /// reste alors en `.regular` en permanence. Un clic sur l'icône sans fenêtre
 /// ouverte affiche l'interface (`handleReopen`, appelé par `AppDelegate`).
-/// Épingler l'icône (« Garder dans le Dock ») coche cette préférence.
+/// L'épinglage natif (« Garder dans le Dock ») suit cette préférence dans les
+/// deux sens : épingler la coche, désépingler la décoche (cf. `syncWithDockPin`).
 @MainActor
 final class DockIcon {
     static let shared = DockIcon()
 
     /// Clé `UserDefaults` de la préférence « Toujours afficher dans le Dock ».
     static let alwaysShowKey = "alwaysShowInDock"
+
+    /// Dernier état d'épinglage vu (`UserDefaults`), pour ne réagir qu'à un
+    /// changement : une préférence cochée à la main sans épingler reste cochée.
+    private static let lastSeenPinnedKey = "dockPinnedLastSeen"
+
+    /// Le Dock ne notifie pas l'épinglage : on relit ses préférences à ce
+    /// rythme, seulement quand l'icône est affichée (on ne peut épingler ou
+    /// désépingler qu'une icône visible ; un changement fait app fermée est
+    /// rattrapé au lancement suivant).
+    private static let pinPollInterval: TimeInterval = 2
+
+    private var pinTimer: Timer?
 
     /// Ouvre la fenêtre principale. Fourni par la scène SwiftUI (seule à
     /// disposer d'`openWindow`), cf. `MenuBarLabel`.
@@ -79,6 +92,13 @@ final class DockIcon {
         guard observers.isEmpty else { return }
         // Préférence active : l'icône est là dès le lancement.
         update(closing: nil)
+        pinTimer = Timer.scheduledTimer(withTimeInterval: Self.pinPollInterval, repeats: true) {
+            _ in
+            MainActor.assumeIsolated {
+                guard NSApp.activationPolicy() == .regular else { return }
+                DockIcon.shared.update(closing: nil)
+            }
+        }
         let center = NotificationCenter.default
         // Une fenêtre qui s'ouvre (ou revient du Dock) devient clé.
         for name in [NSWindow.didBecomeKeyNotification, NSWindow.didDeminiaturizeNotification] {
@@ -96,14 +116,26 @@ final class DockIcon {
             })
     }
 
-    private func update(closing: NSWindow?) {
-        // Épinglée dans le Dock (souvent pendant qu'une fenêtre est ouverte) :
-        // on coche la préférence, sinon l'icône perdrait son point d'app
-        // active à la fermeture. Dans ce sens seulement : désépingler ne
-        // décoche rien.
-        if !alwaysShow && Self.isPinnedInDock {
-            UserDefaults.standard.set(true, forKey: Self.alwaysShowKey)
+    /// Aligne la préférence sur l'épinglage quand celui-ci change. Épinglée
+    /// (souvent pendant qu'une fenêtre est ouverte) : on coche, sinon l'icône
+    /// perdrait son point d'app active à la fermeture. Désépinglée (« Garder
+    /// dans le Dock » décoché) : on décoche, sinon l'app resterait en
+    /// `.regular` et l'icône ne partirait jamais.
+    private func syncWithDockPin() {
+        let defaults = UserDefaults.standard
+        let pinned = Self.isPinnedInDock
+        // Première exécution : une préférence déjà cochée est supposée venir
+        // d'un épinglage, pour que désépingler la décoche aussi.
+        let lastSeen =
+            defaults.object(forKey: Self.lastSeenPinnedKey) as? Bool ?? alwaysShow
+        if pinned != lastSeen {
+            defaults.set(pinned, forKey: Self.alwaysShowKey)
         }
+        defaults.set(pinned, forKey: Self.lastSeenPinnedKey)
+    }
+
+    private func update(closing: NSWindow?) {
+        syncWithDockPin()
         let hasWindow = NSApp.windows.contains { window in
             window !== closing && Self.isAppWindow(window)
                 && (window.isVisible || window.isMiniaturized)
