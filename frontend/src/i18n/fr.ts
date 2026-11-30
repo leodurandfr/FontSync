@@ -339,6 +339,11 @@ const fr: typeof en = {
       "Une version précédente de FontSync a sorti ces polices de la bibliothèque après une disparition massive sur un appareil. Confirmez pour pouvoir vider la corbeille, ou restaurez-les. Aucun Mac ne les désinstallera.",
     confirmPending: "Confirmer",
     awaitingArbitration: "En attente d'arbitrage",
+    summary:
+      "{n} police dans la corbeille, {size}. | {n} polices dans la corbeille, {size}.",
+    emptyConfirmTitle: "Vider la corbeille ?",
+    emptyConfirmDesc:
+      "{n} fichier sera retiré définitivement du stockage et ne pourra plus être restauré. | {n} fichiers seront retirés définitivement du stockage et ne pourront plus être restaurés.",
   },
   upload: {
     trigger: "Uploader",

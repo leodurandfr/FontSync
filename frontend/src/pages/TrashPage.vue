@@ -1,9 +1,23 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
-import { AlertTriangle, Loader2, RotateCcw, Trash2 } from "lucide-vue-next";
+import {
+  AlertTriangle,
+  Check,
+  Loader2,
+  RotateCcw,
+  Trash2,
+} from "lucide-vue-next";
 import { useI18n } from "vue-i18n";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Panel } from "@/components/ui/panel";
 import { SectionLabel } from "@/components/ui/section-label";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -22,6 +36,7 @@ const busy = ref<Set<string>>(new Set());
 const bulkBusy = ref(false);
 const actionError = ref<string | null>(null);
 const emptyOutcome = ref<PurgeResult | null>(null);
+const confirmEmptyOpen = ref(false);
 
 onMounted(() => {
   trash.fetchTrash();
@@ -37,6 +52,24 @@ onMounted(() => {
 const devicesWithoutAutoPull = computed(() =>
   devices.devices.filter((d) => !d.autoPull).map((d) => d.name),
 );
+
+/**
+ * Vider épargne les suppressions en attente d'arbitrage : le compte annoncé
+ * dans la confirmation (et l'état du bouton) ne porte que sur les autres.
+ */
+const purgeableCount = computed(
+  () => trash.items.filter((f) => f.deletionConfirmed).length,
+);
+
+const totalBytes = computed(() =>
+  trash.items.reduce((sum, f) => sum + f.fileSize, 0),
+);
+
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
 
 function formatDate(value: string | null | undefined): string {
   if (!value) return "—";
@@ -80,6 +113,13 @@ async function runBulk(action: () => Promise<void>) {
   } finally {
     bulkBusy.value = false;
   }
+}
+
+// Vider est le seul geste irréversible de la page : il passe par un Dialog de
+// l'app (pas `window.confirm`, muet dans la WebView de l'app Mac).
+function confirmEmpty() {
+  confirmEmptyOpen.value = false;
+  runBulk(emptyTrash);
 }
 
 async function emptyTrash() {
@@ -130,62 +170,98 @@ async function emptyTrash() {
         </Button>
       </Panel>
 
-      <section>
-        <div class="mb-3 flex items-center justify-between gap-4">
-          <SectionLabel>{{ t("trash.deletedFonts") }}</SectionLabel>
-          <Button
-            v-if="trash.items.length"
-            variant="outline"
-            size="sm"
-            :disabled="bulkBusy"
-            @click="runBulk(emptyTrash)"
-          >
-            <Trash2 class="mr-2 size-4" />
-            {{ t("trash.empty") }}
-          </Button>
-        </div>
+      <div v-if="trash.loading && !trash.items.length" class="space-y-3">
+        <Skeleton class="h-28 w-full rounded-lg" />
+        <Skeleton v-for="i in 4" :key="i" class="h-14 w-full rounded-lg" />
+      </div>
 
-        <Panel class="space-y-4 p-6">
-          <p class="text-[13px] text-muted-foreground">
-            {{ t("trash.emptyExplainer") }}
-          </p>
-
-          <!-- Un vidage qui épargne des lignes doit dire lesquelles, sinon
-               l'écran donne l'impression d'avoir échoué à moitié. -->
-          <p v-if="emptyOutcome" class="text-[13px] text-foreground">
+      <!-- Corbeille vidée : même bilan que la page Doublons après son geste. -->
+      <Panel
+        v-else-if="trash.isEmpty && emptyOutcome"
+        class="space-y-3 border-emerald-500/40 p-6"
+        data-testid="trash-emptied"
+      >
+        <div class="flex items-start gap-3">
+          <Check class="mt-0.5 size-4 shrink-0 text-emerald-500" />
+          <p class="text-[13px] font-medium">
             {{ t("trash.emptyDone", { n: emptyOutcome.purged }) }}
-            <template v-if="emptyOutcome.retained">
-              {{ t("trash.emptyRetained", { n: emptyOutcome.retained }) }}
-            </template>
           </p>
+        </div>
+      </Panel>
 
-          <p
-            v-if="devicesWithoutAutoPull.length"
-            class="text-[13px] text-muted-foreground"
-          >
-            {{
-              t("trash.restoreAutoPullNote", {
-                devices: devicesWithoutAutoPull.join(", "),
-              })
-            }}
-          </p>
+      <div
+        v-else-if="trash.isEmpty"
+        class="rounded-lg border border-dashed border-separator p-8 text-center"
+      >
+        <p class="text-muted-foreground">{{ t("trash.none") }}</p>
+      </div>
+
+      <template v-else>
+        <!-- Le geste groupé en haut, comme sur Doublons ; la liste en dessous
+             sert aux restaurations une à une. -->
+        <Panel class="space-y-4 p-6">
+          <div class="space-y-1">
+            <p class="text-[13px] font-medium">
+              {{
+                t("trash.summary", {
+                  n: trash.items.length,
+                  size: formatFileSize(totalBytes),
+                })
+              }}
+            </p>
+            <p class="text-[13px] text-muted-foreground">
+              {{ t("trash.emptyExplainer") }}
+            </p>
+            <p
+              v-if="devicesWithoutAutoPull.length"
+              class="text-[13px] text-muted-foreground"
+            >
+              {{
+                t("trash.restoreAutoPullNote", {
+                  devices: devicesWithoutAutoPull.join(", "),
+                })
+              }}
+            </p>
+            <!-- Un vidage qui épargne des lignes doit dire lesquelles, sinon
+                 l'écran donne l'impression d'avoir échoué à moitié. -->
+            <p
+              v-if="emptyOutcome"
+              class="text-[13px]"
+              :class="
+                emptyOutcome.retained
+                  ? 'text-amber-600 dark:text-amber-400'
+                  : 'text-foreground'
+              "
+            >
+              {{ t("trash.emptyDone", { n: emptyOutcome.purged }) }}
+              <template v-if="emptyOutcome.retained">
+                {{ t("trash.emptyRetained", { n: emptyOutcome.retained }) }}
+              </template>
+            </p>
+          </div>
 
           <p v-if="actionError" class="text-[13px] text-destructive">
             {{ actionError }}
           </p>
 
-          <div v-if="trash.loading" class="space-y-2">
-            <Skeleton v-for="i in 3" :key="i" class="h-14 w-full rounded-lg" />
-          </div>
-
-          <div
-            v-else-if="trash.isEmpty"
-            class="rounded-lg border border-dashed border-separator p-8 text-center"
+          <Button
+            variant="outline"
+            :disabled="bulkBusy || purgeableCount === 0"
+            data-testid="trash-empty"
+            @click="confirmEmptyOpen = true"
           >
-            <p class="text-muted-foreground">{{ t("trash.none") }}</p>
+            <Loader2 v-if="bulkBusy" class="mr-2 size-4 animate-spin" />
+            <Trash2 v-else class="mr-2 size-4" />
+            {{ t("trash.empty") }}
+          </Button>
+        </Panel>
+
+        <section>
+          <div class="mb-3 flex items-center justify-between gap-4">
+            <SectionLabel>{{ t("trash.deletedFonts") }}</SectionLabel>
           </div>
 
-          <div v-else class="space-y-2">
+          <div class="space-y-2">
             <div
               v-for="font in trash.items"
               :key="font.id"
@@ -207,6 +283,9 @@ async function emptyTrash() {
                 <Badge v-if="!font.deletionConfirmed" variant="secondary">
                   {{ t("trash.awaitingArbitration") }}
                 </Badge>
+                <Badge variant="outline">{{
+                  formatFileSize(font.fileSize)
+                }}</Badge>
 
                 <Loader2
                   v-if="busy.has(font.id)"
@@ -227,8 +306,31 @@ async function emptyTrash() {
               </div>
             </div>
           </div>
-        </Panel>
-      </section>
+        </section>
+      </template>
     </div>
+
+    <Dialog v-model:open="confirmEmptyOpen">
+      <DialogContent class="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{{ t("trash.emptyConfirmTitle") }}</DialogTitle>
+          <DialogDescription>
+            {{ t("trash.emptyConfirmDesc", { n: purgeableCount }) }}
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button variant="outline" @click="confirmEmptyOpen = false">
+            {{ t("common.cancel") }}
+          </Button>
+          <Button
+            variant="destructive"
+            data-testid="trash-empty-confirm"
+            @click="confirmEmpty"
+          >
+            {{ t("trash.empty") }}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   </div>
 </template>
