@@ -70,7 +70,7 @@ The MVP targets **personal use** across the machines of a single user. This is t
 - Automatic metadata parsing via fonttools (family, style, weight, classification, languages, glyphs)
 - Storage on filesystem or S3-compatible object storage
 - Web interface with real-time updates (WebSocket)
-- Font grid with lazy loading of previews via @font-face
+- Font grid with lazy loading of previews via @font-face: light subsets (`backend/services/preview_light.py`, cached in `preview-cache/` next to the database, built in the background), loaded through a priority queue (on-screen first, then the rest of the loaded page in the background)
 - Font detail page (waterfall preview, metadata, languages)
 - Full-text search + filters (classification, format, scripts, weight)
 - Basic upload from the interface (simple form, no elaborate drag & drop)
@@ -616,7 +616,8 @@ who may come in and who owns a device, not who owns a font. Tables
 | `GET` | `/api/fonts` | List (filters, pagination, sort) |
 | `GET` | `/api/fonts/{id}` | Full detail |
 | `GET` | `/api/fonts/{id}/file` | Download the file |
-| `GET` | `/api/fonts/{id}/preview` | File for @font-face |
+| `GET` | `/api/fonts/{id}/preview` | File for @font-face (full file, detail page) |
+| `GET` | `/api/fonts/{id}/preview-light` | Light WOFF2 subset (Latin, Greek, Cyrillic, no hinting) for the library list; full file with `no-store` until the subset is built in the background |
 | `POST` | `/api/fonts/upload` | Basic upload of file(s) |
 | `PATCH` | `/api/fonts/{id}` | Modify the metadata |
 | `DELETE` | `/api/fonts/{id}` | Soft delete (tombstone, reason `manual`) |

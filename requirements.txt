@@ -14,3 +14,5 @@ argon2-cffi==25.1.0
 aiofiles==25.1.0
 # Appel sortant vers l'API de Watchtower (mise à jour depuis l'interface).
 httpx==0.28.1
+# Compression WOFF2 des aperçus légers (fontTools s'en sert pour écrire du WOFF2).
+brotli==1.2.1

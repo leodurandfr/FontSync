@@ -1,5 +1,6 @@
 """Router pour la gestion des fonts."""
 
+import asyncio
 import logging
 import math
 import uuid
@@ -46,6 +47,7 @@ from backend.schemas.font import (
     SortOrder,
     TrashListResponse,
 )
+from backend.services import preview_light
 from backend.services.capabilities import DEACTIVATE, require_capability
 from backend.services.duplicate_faces import (
     DuplicateGroup,
@@ -627,6 +629,46 @@ async def preview_font_file(
         headers={
             "Access-Control-Allow-Origin": "*",
             "Cache-Control": "public, max-age=31536000, immutable",
+        },
+    )
+
+
+@router.get("/{font_id}/preview-light")
+async def preview_light_font_file(
+    font_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    storage: StorageBackend = Depends(get_storage),
+) -> Response:
+    """Version allégée pour la liste (latin, grec, cyrillique, WOFF2).
+
+    Tant qu'elle n'est pas prête, renvoie le fichier complet sans cache
+    navigateur (la prochaine visite aura la version légère) et programme sa
+    fabrication en arrière-plan. Cf. `backend.services.preview_light`.
+    """
+    font = await _get_font_or_404(font_id, db)
+    state = await asyncio.to_thread(preview_light.lookup, font.file_hash)
+    if isinstance(state, bytes):
+        return Response(
+            content=state,
+            media_type="font/woff2",
+            headers={"Cache-Control": "public, max-age=31536000, immutable"},
+        )
+    if state is preview_light.LightState.MISSING:
+        preview_light.schedule(font.file_hash, font.file_format, storage)
+    try:
+        data = await storage.retrieve(font.file_hash, font.file_format)
+    except FileNotFoundError:
+        raise HTTPException(
+            status_code=404, detail="Fichier introuvable dans le stockage."
+        )
+    return Response(
+        content=data,
+        media_type=MIME_TYPES.get(font.file_format, "application/octet-stream"),
+        headers={
+            # Pas de version légère possible : la réponse est définitive.
+            "Cache-Control": "public, max-age=31536000, immutable"
+            if state is preview_light.LightState.FULL
+            else "no-store"
         },
     )
 
