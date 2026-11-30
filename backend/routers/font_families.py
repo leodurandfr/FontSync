@@ -8,18 +8,20 @@ import zipfile
 from datetime import datetime, timezone
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import asc, desc, func, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 from sqlalchemy.orm import selectinload
 
+from backend.auth import Principal, require_auth
 from backend.database import get_db
+from backend.models.family_like import FamilyLike
 from backend.models.font import Font
 from backend.models.font_family import FontFamily, FontFamilyMember
 from backend.schemas.font_family import (
     AddFontsToFamily,
+    FamilyLikeState,
     FamilyMemberResponse,
     FamilySortField,
     FontFamilyCounts,
@@ -60,8 +62,44 @@ async def _get_family_or_404(family_id: uuid.UUID, db: AsyncSession) -> FontFami
     return family
 
 
+async def _liked_slugs(db: AsyncSession, principal: Principal | None) -> set[str]:
+    """Slugs des familles aimées par le compte (vide sans compte)."""
+    if principal is None or principal.user_id is None:
+        return set()
+    result = await db.execute(
+        select(FamilyLike.family_slug).where(FamilyLike.user_id == principal.user_id)
+    )
+    return set(result.scalars().all())
+
+
+async def _move_likes(db: AsyncSession, old_slug: str, new_slug: str) -> None:
+    """Reporte les favoris d'un slug sur un autre (renommage, fusion), sans
+    créer de doublon pour un compte qui aimait déjà la cible."""
+    if old_slug == new_slug:
+        return
+    already = set(
+        (
+            await db.execute(
+                select(FamilyLike.user_id).where(FamilyLike.family_slug == new_slug)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    rows = (
+        (await db.execute(select(FamilyLike).where(FamilyLike.family_slug == old_slug)))
+        .scalars()
+        .all()
+    )
+    for like in rows:
+        if like.user_id in already:
+            await db.delete(like)
+        else:
+            like.family_slug = new_slug
+
+
 async def _build_family_response(
-    family: FontFamily, db: AsyncSession
+    family: FontFamily, db: AsyncSession, *, liked: bool = False
 ) -> FontFamilyResponse:
     """Construit la réponse d'une famille avec le preview font."""
     # Charger le membre le plus proche de Regular (weight 400) pour le preview
@@ -100,6 +138,7 @@ async def _build_family_response(
         style_count=family.style_count,
         is_auto_grouped=family.is_auto_grouped,
         preview_font=preview_font,
+        is_liked=liked,
         created_at=family.created_at,
         updated_at=family.updated_at,
     )
@@ -112,14 +151,23 @@ async def _build_family_response(
 async def list_families(
     search: str | None = None,
     classification: str | None = None,
+    liked: bool = False,
     sort: FamilySortField = FamilySortField.name,
     order: SortOrder = SortOrder.asc,
     page: int = Query(1, ge=1),
     per_page: int = Query(50, ge=1, le=200),
     db: AsyncSession = Depends(get_db),
+    principal: Principal = Depends(require_auth),
 ) -> FontFamilyListResponse:
-    """Liste paginée des familles avec filtres."""
+    """Liste paginée des familles avec filtres.
+
+    ``liked=true`` restreint aux « Polices aimées » du compte qui demande.
+    """
     query = select(FontFamily)
+    liked_slugs = await _liked_slugs(db, principal)
+
+    if liked:
+        query = query.where(FontFamily.slug.in_(liked_slugs))
 
     if search:
         pattern = f"%{search}%"
@@ -151,7 +199,10 @@ async def list_families(
     result = await db.execute(query)
     families = result.scalars().all()
 
-    items = [await _build_family_response(f, db) for f in families]
+    items = [
+        await _build_family_response(f, db, liked=f.slug in liked_slugs)
+        for f in families
+    ]
 
     return FontFamilyListResponse(
         items=items,
@@ -166,11 +217,15 @@ async def list_families(
 
 
 @router.get("/counts", response_model=FontFamilyCounts)
-async def count_families(db: AsyncSession = Depends(get_db)) -> FontFamilyCounts:
+async def count_families(
+    db: AsyncSession = Depends(get_db),
+    principal: Principal | None = Depends(require_auth),
+) -> FontFamilyCounts:
     """Nombre de familles par classification, sans filtre.
 
     Même périmètre que la liste (`GET /api/font-families` sans filtre) : la
-    barre latérale affiche ces nombres à côté de chaque catégorie.
+    barre latérale affiche ces nombres à côté de chaque catégorie, et celui des
+    « Polices aimées » du compte qui demande.
     """
     result = await db.execute(
         select(FontFamily.classification, func.count(FontFamily.id)).group_by(
@@ -183,7 +238,19 @@ async def count_families(db: AsyncSession = Depends(get_db)) -> FontFamilyCounts
         total += count
         if classification:
             by_classification[classification] = count
-    return FontFamilyCounts(total=total, by_classification=by_classification)
+    liked_slugs = await _liked_slugs(db, principal)
+    liked = 0
+    if liked_slugs:
+        liked = (
+            await db.execute(
+                select(func.count(FontFamily.id)).where(
+                    FontFamily.slug.in_(liked_slugs)
+                )
+            )
+        ).scalar() or 0
+    return FontFamilyCounts(
+        total=total, by_classification=by_classification, liked=liked
+    )
 
 
 @router.post("/merge", response_model=MergeResult)
@@ -230,6 +297,8 @@ async def merge_families(
             member.family_id = survivor.id
             fonts_moved += 1
 
+        # Les favoris de la famille absorbée suivent la survivante.
+        await _move_likes(db, source_family.slug, survivor.slug)
         # Flush les déplacements avant de supprimer la famille source
         await db.flush()
         # Supprimer la famille source (les membres sont déjà déplacés)
@@ -293,6 +362,7 @@ async def regroup_fonts(
 async def get_family(
     family_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
+    principal: Principal | None = Depends(require_auth),
 ) -> FontFamilyDetailResponse:
     """Détail d'une famille avec ses membres triés par sort_order."""
     family = await _get_family_or_404(family_id, db)
@@ -344,10 +414,61 @@ async def get_family(
         style_count=family.style_count,
         is_auto_grouped=family.is_auto_grouped,
         preview_font=preview_font,
+        is_liked=family.slug in await _liked_slugs(db, principal),
         created_at=family.created_at,
         updated_at=family.updated_at,
         members=members,
     )
+
+
+# ---------- Polices aimées ----------
+
+
+async def _set_like(
+    family_id: uuid.UUID, liked: bool, db: AsyncSession, principal: Principal
+) -> FamilyLikeState:
+    """Aime / n'aime plus une famille, pour le compte qui le demande seulement.
+
+    Idempotent : aimer deux fois ne crée pas de doublon, retirer un favori
+    absent ne fait rien.
+    """
+    if principal.user_id is None:
+        raise HTTPException(status_code=403, detail="Les favoris demandent un compte.")
+    family = await _get_family_or_404(family_id, db)
+    existing = (
+        await db.execute(
+            select(FamilyLike).where(
+                FamilyLike.user_id == principal.user_id,
+                FamilyLike.family_slug == family.slug,
+            )
+        )
+    ).scalar_one_or_none()
+    if liked and existing is None:
+        db.add(FamilyLike(user_id=principal.user_id, family_slug=family.slug))
+    elif not liked and existing is not None:
+        await db.delete(existing)
+    await db.commit()
+    return FamilyLikeState(family_id=family.id, liked=liked)
+
+
+@router.put("/{family_id}/like", response_model=FamilyLikeState)
+async def like_family(
+    family_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    principal: Principal = Depends(require_auth),
+) -> FamilyLikeState:
+    """Ajoute la famille aux « Polices aimées » du compte."""
+    return await _set_like(family_id, True, db, principal)
+
+
+@router.delete("/{family_id}/like", response_model=FamilyLikeState)
+async def unlike_family(
+    family_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    principal: Principal = Depends(require_auth),
+) -> FamilyLikeState:
+    """Retire la famille des « Polices aimées » du compte."""
+    return await _set_like(family_id, False, db, principal)
 
 
 # ---------- Archive (téléchargement de toute la famille) ----------
@@ -449,7 +570,9 @@ async def create_family(
     await ws_manager.broadcast_to_clients(
         {
             "type": "family.created",
-            "data": response.model_dump(mode="json", by_alias=True),
+            "data": response.model_dump(
+                mode="json", by_alias=True, exclude={"is_liked"}
+            ),
         }
     )
     return response
@@ -472,7 +595,9 @@ async def update_family(
 
     # Si le nom change, recalculer le slug
     if "name" in update_data:
+        old_slug = family.slug
         family.slug = await ensure_unique_slug(db, slugify(update_data["name"]))
+        await _move_likes(db, old_slug, family.slug)
 
     for field, value in update_data.items():
         setattr(family, field, value)
@@ -484,7 +609,9 @@ async def update_family(
     await ws_manager.broadcast_to_clients(
         {
             "type": "family.updated",
-            "data": response.model_dump(mode="json", by_alias=True),
+            "data": response.model_dump(
+                mode="json", by_alias=True, exclude={"is_liked"}
+            ),
         }
     )
     return response
@@ -522,6 +649,7 @@ async def add_fonts_to_family(
     family_id: uuid.UUID,
     body: AddFontsToFamily,
     db: AsyncSession = Depends(get_db),
+    principal: Principal | None = Depends(require_auth),
 ) -> FontFamilyDetailResponse:
     """Ajoute une ou plusieurs fonts à cette famille."""
     family = await _get_family_or_404(family_id, db)
@@ -567,12 +695,14 @@ async def add_fonts_to_family(
     await ws_manager.broadcast_to_clients(
         {
             "type": "family.updated",
-            "data": response.model_dump(mode="json", by_alias=True),
+            "data": response.model_dump(
+                mode="json", by_alias=True, exclude={"is_liked"}
+            ),
         }
     )
 
     # Retourner le détail complet
-    return await get_family(family_id, db)
+    return await get_family(family_id, db, principal)
 
 
 @router.delete("/{family_id}/fonts/{font_id}", status_code=204)
@@ -606,6 +736,8 @@ async def remove_font_from_family(
     await ws_manager.broadcast_to_clients(
         {
             "type": "family.updated",
-            "data": response.model_dump(mode="json", by_alias=True),
+            "data": response.model_dump(
+                mode="json", by_alias=True, exclude={"is_liked"}
+            ),
         }
     )

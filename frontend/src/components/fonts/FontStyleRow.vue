@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { ref, computed } from "vue";
-import { RouterLink } from "vue-router";
 import { useI18n } from "vue-i18n";
-import { ArrowUpRight, Download } from "lucide-vue-next";
+import { Download } from "lucide-vue-next";
 import { Button } from "@/components/ui/button";
 import { downloadFromApi } from "@/lib/download";
 import DeviceInstallSheet from "./DeviceInstallSheet.vue";
 import EditablePreview from "./EditablePreview.vue";
+import DetailsButton from "./DetailsButton.vue";
 import type { FamilyMember } from "@/types/api";
 import type { Typo } from "./types";
 
@@ -103,7 +103,7 @@ const previewStyle = computed(() => ({
         }}</span>
         <div class="flex-1" />
         <div
-          class="flex items-center gap-1 opacity-0 transition-opacity group-hover/style:opacity-100"
+          class="flex items-center gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover/style:opacity-100"
         >
           <Button
             variant="ghost"
@@ -118,14 +118,7 @@ const previewStyle = computed(() => ({
             :font-ids="[member.fontId]"
             trigger-variant="icon"
           />
-          <Button as-child variant="ghost" size="icon-sm">
-            <RouterLink
-              :to="{ name: 'font-detail', params: { id: member.fontId } }"
-              :aria-label="t('fontDetail.openDetails')"
-            >
-              <ArrowUpRight class="size-3.5" :stroke-width="1.5" />
-            </RouterLink>
-          </Button>
+          <DetailsButton :font-id="member.fontId" />
         </div>
       </div>
       <EditablePreview

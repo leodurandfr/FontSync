@@ -9,7 +9,7 @@ from backend.services.font_importer import import_font
 @pytest.mark.asyncio
 async def test_counts_empty_library(db) -> None:
     """Bibliothèque vide : aucun compteur."""
-    counts = await count_families(db)
+    counts = await count_families(db, None)
     assert counts.total == 0
     assert counts.by_classification == {}
 
@@ -33,7 +33,7 @@ async def test_counts_families_not_styles(db, storage, font_factory) -> None:
         db,
     )
 
-    counts = await count_families(db)
+    counts = await count_families(db, None)
 
     assert counts.total == 2
     assert counts.by_classification.get("sans-serif") == 1

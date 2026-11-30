@@ -78,6 +78,9 @@ class FontFamilyResponse(CamelModel):
     style_count: int
     is_auto_grouped: bool
     preview_font: FontPreview | None = None
+    # Dans les « Polices aimées » du compte qui demande. Propre à chacun : jamais
+    # diffusé par WebSocket (exclu des événements `family.*`).
+    is_liked: bool = False
     created_at: datetime
     updated_at: datetime
 
@@ -109,6 +112,15 @@ class FontFamilyCounts(CamelModel):
 
     total: int
     by_classification: dict[str, int]
+    # Familles dans les « Polices aimées » du compte qui demande.
+    liked: int = 0
+
+
+class FamilyLikeState(CamelModel):
+    """État du favori d'une famille, après `PUT`/`DELETE …/like`."""
+
+    family_id: uuid.UUID
+    liked: bool
 
 
 # ---------- Entrées ----------

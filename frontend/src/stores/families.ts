@@ -33,6 +33,9 @@ export const useFamiliesStore = defineStore("families", () => {
   }
 
   let abortController: AbortController | null = null;
+  // Filtres de la dernière liste chargée : savoir si l'on affiche les
+  // « Polices aimées » (une famille qu'on n'aime plus en sort aussitôt).
+  let currentFilters: FamilyFilters | undefined;
 
   const isEmpty = computed(
     () => initialized.value && families.value.length === 0 && !loading.value,
@@ -44,6 +47,7 @@ export const useFamiliesStore = defineStore("families", () => {
     if (filters?.search) params.set("search", filters.search);
     if (filters?.classification)
       params.set("classification", filters.classification);
+    if (filters?.liked) params.set("liked", "true");
     if (filters?.sort) params.set("sort", filters.sort);
     if (filters?.order) params.set("order", filters.order);
     if (filters?.page) params.set("page", String(filters.page));
@@ -55,6 +59,7 @@ export const useFamiliesStore = defineStore("families", () => {
     abortController?.abort();
     abortController = new AbortController();
     const signal = abortController.signal;
+    currentFilters = filters;
 
     loading.value = true;
     error.value = null;
@@ -113,6 +118,39 @@ export const useFamiliesStore = defineStore("families", () => {
     total.value = Math.max(0, total.value - 1);
   }
 
+  /**
+   * Aime / n'aime plus une famille (favori personnel). Mise à jour optimiste :
+   * le cœur bascule tout de suite, et revient en arrière si le serveur refuse.
+   */
+  async function setLiked(familyId: string, liked: boolean): Promise<boolean> {
+    const previous = families.value.find((f) => f.id === familyId)?.isLiked;
+    if (previous === liked) return true;
+    applyLiked(familyId, liked);
+    try {
+      const res = await apiFetch(`/api/font-families/${familyId}/like`, {
+        method: liked ? "PUT" : "DELETE",
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    } catch {
+      applyLiked(familyId, !liked);
+      return false;
+    }
+    // Vue « Polices aimées » : la famille qu'on n'aime plus quitte la liste.
+    if (!liked && currentFilters?.liked) removeFamily(familyId);
+    return true;
+  }
+
+  function applyLiked(familyId: string, liked: boolean) {
+    const family = families.value.find((f) => f.id === familyId);
+    if (family) family.isLiked = liked;
+    if (counts.value) {
+      counts.value = {
+        ...counts.value,
+        liked: Math.max(0, (counts.value.liked ?? 0) + (liked ? 1 : -1)),
+      };
+    }
+  }
+
   function updateFamily(familyId: string, data: Partial<FontFamily>) {
     const idx = families.value.findIndex((f) => f.id === familyId);
     const existing = families.value[idx];
@@ -140,5 +178,6 @@ export const useFamiliesStore = defineStore("families", () => {
     addFamily,
     removeFamily,
     updateFamily,
+    setLiked,
   };
 });

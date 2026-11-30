@@ -239,6 +239,8 @@ export interface FontFamily {
   styleCount: number;
   isAutoGrouped: boolean;
   previewFont: FontPreviewRef | null;
+  /** Dans les « Polices aimées » du compte connecté (propre à chacun). */
+  isLiked: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -265,6 +267,8 @@ export interface FontFamilyDetail extends FontFamily {
 export interface FontFamilyCounts {
   total: number;
   byClassification: Record<string, number>;
+  /** Familles dans les « Polices aimées » du compte connecté. */
+  liked: number;
 }
 
 export interface FontFamilyListResponse {
@@ -278,6 +282,8 @@ export interface FontFamilyListResponse {
 export interface FamilyFilters {
   search?: string;
   classification?: string;
+  /** Restreint aux « Polices aimées » du compte connecté. */
+  liked?: boolean;
   sort?: "name" | "style_count" | "created_at";
   order?: "asc" | "desc";
   page?: number;
