@@ -336,6 +336,10 @@ export default {
       "A previous version of FontSync took these fonts out of the library after a device lost many of them at once. Confirm to be able to empty the trash, or restore them. No Mac will uninstall them.",
     confirmPending: "Confirm",
     awaitingArbitration: "Awaiting review",
+    summary: "{n} font in the trash, {size}. | {n} fonts in the trash, {size}.",
+    emptyConfirmTitle: "Empty the trash?",
+    emptyConfirmDesc:
+      "{n} file will be permanently removed from storage and can no longer be restored. | {n} files will be permanently removed from storage and can no longer be restored.",
   },
   upload: {
     trigger: "Upload",

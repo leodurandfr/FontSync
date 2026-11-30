@@ -18,8 +18,28 @@ defineProps<{
 
 const familiesStore = useFamiliesStore();
 const filtersStore = useFamilyFiltersStore();
-const { getFontFamily, isFontReady, observe, unobserve, preload, release } =
-  useFontPreview();
+const {
+  getFontFamily,
+  isFontReady,
+  observe,
+  unobserve,
+  preload,
+  release,
+  prefetch,
+} = useFontPreview();
+
+// Dès qu'une page de familles arrive, on télécharge leurs aperçus en fond (sans
+// jamais passer devant ce qui est à l'écran) : en scrollant, les cartes
+// trouvent leur police déjà prête au lieu de l'attendre.
+watch(
+  () => familiesStore.families,
+  (families) => {
+    prefetch(
+      families.flatMap((f) => (f.previewFont?.id ? [f.previewFont.id] : [])),
+    );
+  },
+  { immediate: true },
+);
 
 const sentinelRef = ref<HTMLElement | null>(null);
 let scrollObserver: IntersectionObserver | null = null;

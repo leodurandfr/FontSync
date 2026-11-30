@@ -6,6 +6,10 @@ class Settings(BaseSettings):
     database_url: str = "sqlite+aiosqlite:////data/fontsync.db"
     storage_backend: str = "filesystem"
     font_storage_path: str = "/data/fonts"
+    # Cache des aperçus légers (cf. `backend.services.preview_light`). Vide :
+    # dossier `preview-cache` à côté de la base SQLite. Entièrement dérivé des
+    # polices, il peut être effacé sans rien perdre.
+    preview_cache_path: str = ""
 
     # ---------- Comptes ----------
 
