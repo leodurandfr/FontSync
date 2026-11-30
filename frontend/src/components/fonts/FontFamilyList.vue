@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, onMounted, onBeforeUnmount, watch } from "vue";
-import { Loader2 } from "lucide-vue-next";
+import { Heart, Loader2 } from "lucide-vue-next";
 import { useI18n } from "vue-i18n";
 import { useFamiliesStore } from "@/stores/families";
 import { useFamilyFiltersStore } from "@/stores/familyFilters";
@@ -73,12 +73,23 @@ watch(sentinelRef, (el) => {
     v-else-if="familiesStore.isEmpty"
     class="flex h-48 flex-col items-center justify-center gap-2"
   >
-    <p class="text-[13px] text-muted-foreground">
-      {{ t("fonts.noFontsFound") }}
-    </p>
-    <p class="text-[11px] text-foreground-subtle">
-      {{ t("fonts.adjustFilters") }}
-    </p>
+    <template v-if="filtersStore.liked && !filtersStore.search">
+      <Heart class="mb-1 size-5 text-foreground-subtle" :stroke-width="1.5" />
+      <p class="text-[13px] text-muted-foreground">
+        {{ t("fonts.noLikedFonts") }}
+      </p>
+      <p class="text-[11px] text-foreground-subtle">
+        {{ t("fonts.noLikedFontsHint") }}
+      </p>
+    </template>
+    <template v-else>
+      <p class="text-[13px] text-muted-foreground">
+        {{ t("fonts.noFontsFound") }}
+      </p>
+      <p class="text-[11px] text-foreground-subtle">
+        {{ t("fonts.adjustFilters") }}
+      </p>
+    </template>
   </div>
 
   <!-- Family list -->

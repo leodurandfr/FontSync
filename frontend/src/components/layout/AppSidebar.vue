@@ -66,10 +66,19 @@ const onDuplicates = computed(() => route.path.startsWith("/duplicates"));
 
 function selectAll() {
   filtersStore.classification = undefined;
+  filtersStore.liked = false;
+  showFonts();
+}
+
+// « Polices aimées » : vue à part, exclusive des catégories.
+function selectLiked() {
+  filtersStore.classification = undefined;
+  filtersStore.liked = true;
   showFonts();
 }
 
 function selectCategory(value: string) {
+  filtersStore.liked = false;
   filtersStore.classification =
     onFonts.value && filtersStore.classification === value ? undefined : value;
   showFonts();
@@ -205,8 +214,16 @@ function startResize(e: PointerEvent) {
         <SidebarNavButton
           :label="t('sidebar.allFonts')"
           :count="familiesStore.counts?.total"
-          :active="onFonts && !filtersStore.classification"
+          :active="
+            onFonts && !filtersStore.classification && !filtersStore.liked
+          "
           @click="selectAll"
+        />
+        <SidebarNavButton
+          :label="t('sidebar.likedFonts')"
+          :count="familiesStore.counts?.liked"
+          :active="onFonts && filtersStore.liked"
+          @click="selectLiked"
         />
 
         <SectionLabel class="px-2 pb-1.5 pt-4">{{

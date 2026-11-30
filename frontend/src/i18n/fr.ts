@@ -17,6 +17,7 @@ const fr: typeof en = {
   sidebar: {
     library: "Bibliothèque",
     allFonts: "Toutes les polices",
+    likedFonts: "Polices aimées",
     categories: "Catégories",
     manage: "Gestion",
     duplicates: "Doublons",
@@ -58,6 +59,12 @@ const fr: typeof en = {
   },
   fonts: {
     noFontsFound: "Aucune police trouvée",
+    noLikedFonts: "Aucune police aimée pour l'instant",
+    noLikedFontsHint:
+      "Survolez une police et cliquez sur le cœur pour la retrouver ici.",
+    like: "J'aime",
+    unlike: "Je n'aime plus",
+    details: "Détails",
     adjustFilters: "Ajustez les filtres",
     loadError: "Erreur de chargement",
     styleCount: "{n} style | {n} styles",

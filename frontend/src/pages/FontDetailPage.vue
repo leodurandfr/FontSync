@@ -29,12 +29,14 @@ import { Panel } from "@/components/ui/panel";
 import { SectionLabel } from "@/components/ui/section-label";
 import { TypoInput } from "@/components/ui/typo-input";
 import DeviceInstallSheet from "@/components/fonts/DeviceInstallSheet.vue";
+import LikeButton from "@/components/fonts/LikeButton.vue";
 import { apiFetch } from "@/lib/api";
 import { downloadFromApi } from "@/lib/download";
 import { useLocale } from "@/composables/useLocale";
 import { useAuthStore } from "@/stores/auth";
 import { useDevicesStore } from "@/stores/devices";
 import { useFontsStore } from "@/stores/fonts";
+import { useFamiliesStore } from "@/stores/families";
 import type { Font, FamilyMember, FontFamilyDetail } from "@/types/api";
 
 const props = defineProps<{ id: string }>();
@@ -44,6 +46,7 @@ const { dateLocale } = useLocale();
 const auth = useAuthStore();
 const devicesStore = useDevicesStore();
 const fontsStore = useFontsStore();
+const familiesStore = useFamiliesStore();
 const router = useRouter();
 
 onMounted(() => {
@@ -74,6 +77,19 @@ function sourceLabel(s: string): string {
 
 const font = ref<Font | null>(null);
 const familyMembers = ref<FamilyMember[]>([]);
+// Favori de la famille (« Polices aimées ») : null tant qu'elle n'est pas
+// chargée, ou pour une police sans famille — le cœur est alors masqué.
+const familyLiked = ref<boolean | null>(null);
+const familyIdLoaded = ref<string | null>(null);
+
+async function toggleLike() {
+  const familyId = familyIdLoaded.value;
+  if (!familyId || familyLiked.value === null) return;
+  const next = !familyLiked.value;
+  familyLiked.value = next; // optimiste
+  const ok = await familiesStore.setLiked(familyId, next);
+  if (!ok) familyLiked.value = !next;
+}
 const loading = ref(true);
 const error = ref<string | null>(null);
 const fontLoaded = ref(false);
@@ -168,6 +184,8 @@ async function loadFamilyMembers(familyId: string | null) {
   loadedFamilyId = familyId;
   if (!familyId) {
     familyMembers.value = [];
+    familyLiked.value = null;
+    familyIdLoaded.value = null;
     return;
   }
   try {
@@ -176,6 +194,8 @@ async function loadFamilyMembers(familyId: string | null) {
     const data: FontFamilyDetail = await res.json();
     // On n'assigne qu'après le fetch : la barre d'onglets ne clignote pas.
     familyMembers.value = data.members;
+    familyLiked.value = data.isLiked;
+    familyIdLoaded.value = data.id;
   } catch {
     // Onglets non bloquants : en cas d'échec on n'affiche simplement rien.
   }
@@ -443,6 +463,12 @@ onUnmounted(() => {
             </div>
           </div>
           <div class="flex flex-shrink-0 items-center gap-2">
+            <LikeButton
+              v-if="familyLiked !== null"
+              :liked="familyLiked"
+              class="size-9 [&_svg]:size-4"
+              @toggle="toggleLike"
+            />
             <DeviceInstallSheet
               :font-ids="[id]"
               :trigger-label="installedOnLabel"

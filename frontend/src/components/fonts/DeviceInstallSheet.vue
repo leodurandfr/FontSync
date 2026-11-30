@@ -1,12 +1,11 @@
 <script setup lang="ts">
 import { ref, computed } from "vue";
-import { Monitor, Loader2 } from "lucide-vue-next";
+import { Info, Monitor, Loader2 } from "lucide-vue-next";
 import { useI18n } from "vue-i18n";
 import { apiFetch } from "@/lib/api";
 import { deviceSupports } from "@/stores/devices";
 import { useLocale } from "@/composables/useLocale";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -106,11 +105,27 @@ const isMultiFont = computed(() => props.fontIds.length > 1);
 function formatDate(dateStr: string): string {
   return new Date(dateStr).toLocaleDateString(dateLocale.value, {
     day: "numeric",
-    month: "long",
+    month: "short",
     year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
   });
+}
+
+// Une seule ligne d'état par appareil (remplace l'ancien badge redondant).
+function statusLabel(status: DeviceStatus): string {
+  if (status.installed) {
+    const state = status.active
+      ? t("deviceInstall.present")
+      : status.mixed
+        ? t("deviceInstall.disabledPartially")
+        : t("deviceInstall.disabledHere");
+    return status.installedAt
+      ? `${state} · ${t("deviceInstall.installedOn", { date: formatDate(status.installedAt) })}`
+      : state;
+  }
+  if (reindexing.value.has(status.deviceId)) return t("deviceInstall.indexing");
+  return isMultiFont.value
+    ? t("deviceInstall.notInstalledMulti")
+    : t("deviceInstall.notInstalledSingle");
 }
 
 async function fetchDeviceStatuses() {
@@ -246,139 +261,126 @@ async function handleToggleActive(deviceId: string, next: boolean) {
         </SheetDescription>
       </SheetHeader>
 
-      <div class="mt-6 space-y-4">
-        <!-- Note : sémantique miroir (stop-gap B1) -->
-        <p class="rounded-lg bg-muted/50 p-3 text-xs text-muted-foreground">
-          {{ t("deviceInstall.mirrorNote") }}
-        </p>
-
+      <div class="scrollbar-thin flex-1 overflow-y-auto px-5 py-5">
         <!-- Loading -->
-        <div v-if="devicesLoading" class="space-y-4">
-          <Skeleton v-for="i in 2" :key="i" class="h-20 w-full rounded-lg" />
+        <div
+          v-if="devicesLoading && deviceStatuses.length === 0"
+          class="divide-y divide-separator overflow-hidden rounded-panel border border-panel-border"
+        >
+          <div v-for="i in 2" :key="i" class="flex items-center gap-3 p-4">
+            <Skeleton class="size-8 rounded-md" />
+            <div class="flex-1 space-y-1.5">
+              <Skeleton class="h-3 w-32" />
+              <Skeleton class="h-3 w-20" />
+            </div>
+          </div>
         </div>
 
         <!-- Empty -->
-        <p
+        <div
           v-else-if="deviceStatuses.length === 0"
-          class="text-sm text-muted-foreground text-center py-8"
+          class="flex flex-col items-center gap-2 rounded-panel border border-dashed border-panel-border px-6 py-10 text-center"
         >
-          {{ t("deviceInstall.none") }}
-        </p>
+          <Monitor class="size-5 text-foreground-subtle" :stroke-width="1.5" />
+          <p class="text-[13px] text-muted-foreground">
+            {{ t("deviceInstall.none") }}
+          </p>
+        </div>
 
-        <!-- Device list -->
-        <template v-else>
-          <div
+        <!-- Device list : une ligne par Mac, statut à gauche, action à droite. -->
+        <ul
+          v-else
+          class="divide-y divide-separator overflow-hidden rounded-panel border border-panel-border"
+        >
+          <li
             v-for="status in deviceStatuses"
             :key="status.deviceId"
-            class="rounded-lg border p-4 space-y-3"
+            class="flex items-center gap-3 px-4 py-3.5"
           >
-            <!-- Device header -->
-            <div class="flex items-center gap-2">
+            <div
+              class="relative flex size-8 flex-shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground"
+            >
+              <Monitor class="size-4" :stroke-width="1.5" />
               <span
-                class="h-2 w-2 shrink-0 rounded-full"
+                class="absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full border-2 border-card"
                 :class="
                   status.isOnline ? 'bg-green-500' : 'bg-muted-foreground/40'
                 "
+                :title="
+                  status.isOnline ? t('common.connected') : t('common.offline')
+                "
               />
-              <span class="text-sm font-medium truncate">{{
-                status.deviceName
-              }}</span>
-              <span
-                v-if="!status.isOnline"
-                class="text-xs text-muted-foreground ml-auto"
-                >{{ t("common.offline") }}</span
-              >
             </div>
 
-            <!-- Install status / action -->
-            <div class="flex items-center justify-between gap-3">
-              <div class="space-y-0.5">
-                <p class="text-sm">
-                  {{
-                    status.installed
-                      ? status.active
-                        ? t("deviceInstall.present")
-                        : status.mixed
-                          ? t("deviceInstall.disabledPartially")
-                          : t("deviceInstall.disabledHere")
-                      : reindexing.has(status.deviceId)
-                        ? t("deviceInstall.indexing")
-                        : isMultiFont
-                          ? t("deviceInstall.notInstalledMulti")
-                          : t("deviceInstall.notInstalledSingle")
-                  }}
-                </p>
-                <p
-                  v-if="status.installed && status.installedAt"
-                  class="text-xs text-muted-foreground"
-                >
-                  {{
-                    t("deviceInstall.installedOn", {
-                      date: formatDate(status.installedAt),
-                    })
-                  }}
-                </p>
-                <!-- macOS 14+ n'indexe pas immédiatement : le dire, sinon l'attente
-                     normale passe pour un échec. -->
-                <p
-                  v-else-if="reindexing.has(status.deviceId)"
-                  class="text-xs text-muted-foreground"
-                >
-                  {{ t("deviceInstall.indexingHint") }}
-                </p>
-              </div>
-              <div class="flex items-center gap-2">
-                <Loader2
-                  v-if="
-                    actionInProgress.has(status.deviceId) ||
-                    reindexing.has(status.deviceId)
-                  "
-                  class="h-4 w-4 animate-spin text-muted-foreground"
-                />
-                <template v-if="status.installed">
-                  <Badge :variant="status.active ? 'secondary' : 'outline'">{{
-                    status.active
-                      ? t("common.installed")
-                      : status.mixed
-                        ? t("deviceInstall.disabledPartially")
-                        : t("deviceInstall.disabledHere")
-                  }}</Badge>
-                  <!-- Réactiver reste permis à un agent ancien ; désactiver,
-                       non : il ne l'appliquerait pas (409, B-32). -->
-                  <Switch
-                    :model-value="status.active"
-                    :disabled="
-                      actionInProgress.has(status.deviceId) ||
-                      (status.active && !status.canDeactivate)
-                    "
-                    :title="
-                      status.canDeactivate
-                        ? undefined
-                        : t('devices.agentTooOldAction')
-                    "
-                    :aria-label="t('deviceInstall.toggleActive')"
-                    @update:model-value="
-                      handleToggleActive(status.deviceId, $event)
-                    "
-                  />
-                </template>
-                <Button
-                  v-else
-                  size="sm"
-                  variant="outline"
-                  :disabled="
-                    !status.isOnline ||
-                    actionInProgress.has(status.deviceId) ||
-                    reindexing.has(status.deviceId)
-                  "
-                  @click="handleInstall(status.deviceId)"
-                >
-                  {{ t("common.install") }}
-                </Button>
-              </div>
+            <div class="min-w-0 flex-1">
+              <p class="truncate text-[13px] font-medium leading-5">
+                {{ status.deviceName }}
+              </p>
+              <p class="truncate text-[11px] leading-4 text-muted-foreground">
+                {{ statusLabel(status) }}
+              </p>
+              <!-- macOS 14+ n'indexe pas immédiatement : le dire, sinon l'attente
+                   normale passe pour un échec. -->
+              <p
+                v-if="!status.installed && reindexing.has(status.deviceId)"
+                class="mt-1 text-[11px] leading-4 text-foreground-subtle"
+              >
+                {{ t("deviceInstall.indexingHint") }}
+              </p>
             </div>
-          </div>
-        </template>
+
+            <div class="flex flex-shrink-0 items-center gap-2">
+              <Loader2
+                v-if="
+                  actionInProgress.has(status.deviceId) ||
+                  reindexing.has(status.deviceId)
+                "
+                class="size-3.5 animate-spin text-muted-foreground"
+              />
+              <!-- Réactiver reste permis à un agent ancien ; désactiver,
+                   non : il ne l'appliquerait pas (409, B-32). -->
+              <Switch
+                v-if="status.installed"
+                :model-value="status.active"
+                :disabled="
+                  actionInProgress.has(status.deviceId) ||
+                  (status.active && !status.canDeactivate)
+                "
+                :title="
+                  status.canDeactivate
+                    ? t('deviceInstall.toggleActive')
+                    : t('devices.agentTooOldAction')
+                "
+                :aria-label="t('deviceInstall.toggleActive')"
+                @update:model-value="
+                  handleToggleActive(status.deviceId, $event)
+                "
+              />
+              <Button
+                v-else
+                size="sm"
+                variant="outline"
+                class="h-7 px-2.5 text-[12px]"
+                :disabled="
+                  !status.isOnline ||
+                  actionInProgress.has(status.deviceId) ||
+                  reindexing.has(status.deviceId)
+                "
+                @click="handleInstall(status.deviceId)"
+              >
+                {{ t("common.install") }}
+              </Button>
+            </div>
+          </li>
+        </ul>
+
+        <!-- Note : sémantique miroir (stop-gap B1). -->
+        <p
+          class="mt-4 flex gap-2 text-[11px] leading-relaxed text-foreground-subtle"
+        >
+          <Info class="mt-px size-3.5 flex-shrink-0" :stroke-width="1.5" />
+          <span>{{ t("deviceInstall.mirrorNote") }}</span>
+        </p>
       </div>
     </SheetContent>
   </Sheet>

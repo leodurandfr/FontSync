@@ -15,6 +15,7 @@ export default {
   sidebar: {
     library: "Library",
     allFonts: "All fonts",
+    likedFonts: "Liked fonts",
     categories: "Categories",
     manage: "Manage",
     duplicates: "Duplicates",
@@ -56,6 +57,11 @@ export default {
   },
   fonts: {
     noFontsFound: "No fonts found",
+    noLikedFonts: "No liked fonts yet",
+    noLikedFontsHint: "Hover a font and click the heart to find it here.",
+    like: "Like",
+    unlike: "Unlike",
+    details: "Details",
     adjustFilters: "Adjust the filters",
     loadError: "Failed to load",
     styleCount: "{n} style | {n} styles",

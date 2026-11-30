@@ -7,13 +7,7 @@ import {
   onMounted,
   onBeforeUnmount,
 } from "vue";
-import {
-  ChevronUp,
-  ChevronDown,
-  RotateCcw,
-  ArrowUpRight,
-  Download,
-} from "lucide-vue-next";
+import { ChevronUp, ChevronDown, RotateCcw, Download } from "lucide-vue-next";
 import { RouterLink } from "vue-router";
 import { useI18n } from "vue-i18n";
 import { Button } from "@/components/ui/button";
@@ -23,6 +17,9 @@ import { downloadFromApi } from "@/lib/download";
 import FontStyleRow from "./FontStyleRow.vue";
 import EditablePreview from "./EditablePreview.vue";
 import DeviceInstallSheet from "./DeviceInstallSheet.vue";
+import LikeButton from "./LikeButton.vue";
+import DetailsButton from "./DetailsButton.vue";
+import { useFamiliesStore } from "@/stores/families";
 import type { FontFamily, FamilyMember } from "@/types/api";
 import type { FontLayout, Typo } from "./types";
 
@@ -39,6 +36,11 @@ const props = defineProps<{
 }>();
 
 const { t } = useI18n();
+const familiesStore = useFamiliesStore();
+
+function toggleLike() {
+  familiesStore.setLiked(props.family.id, !props.family.isLiked);
+}
 
 const open = ref(false);
 const members = ref<FamilyMember[]>([]);
@@ -341,6 +343,15 @@ onBeforeUnmount(() => {
         class="flex items-center gap-1 text-foreground-subtle"
         @click.prevent.stop
       >
+        <LikeButton
+          :liked="family.isLiked"
+          :class="
+            family.isLiked
+              ? ''
+              : 'opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100'
+          "
+          @toggle="toggleLike"
+        />
         <Button
           v-if="familyFontIds.length > 0"
           variant="ghost"
@@ -405,41 +416,43 @@ onBeforeUnmount(() => {
             foundry
           }}</span>
           <div class="flex-1" />
-          <div
-            class="flex items-center gap-1 self-center opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100"
-          >
-            <Button
-              v-if="familyFontIds.length > 0"
-              variant="ghost"
-              size="icon-sm"
-              class="size-7 text-muted-foreground hover:text-foreground"
-              :aria-label="t('common.download')"
-              @click="handleDownloadFamily"
-            >
-              <Download class="size-3.5" :stroke-width="1.5" />
-            </Button>
-            <DeviceInstallSheet
-              v-if="familyFontIds.length > 0"
-              :font-ids="familyFontIds"
-              trigger-variant="icon"
+          <!--
+            Actions au survol : cœur, téléchargement, appareils, « Détails ».
+            Le cœur d'une famille aimée reste visible en permanence.
+          -->
+          <div class="flex items-center gap-1 self-center">
+            <LikeButton
+              :liked="family.isLiked"
+              :class="
+                family.isLiked
+                  ? ''
+                  : 'opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100'
+              "
+              @toggle="toggleLike"
             />
-            <Button
-              v-if="family.previewFont?.id"
-              as-child
-              variant="ghost"
-              size="icon-sm"
-              class="size-7 text-muted-foreground hover:text-foreground"
+            <div
+              class="flex items-center gap-1 opacity-100 transition-opacity sm:opacity-0 sm:focus-within:opacity-100 sm:group-hover:opacity-100"
             >
-              <RouterLink
-                :to="{
-                  name: 'font-detail',
-                  params: { id: family.previewFont.id },
-                }"
-                :aria-label="t('fontDetail.openDetails')"
+              <Button
+                v-if="familyFontIds.length > 0"
+                variant="ghost"
+                size="icon-sm"
+                class="size-7 text-muted-foreground hover:text-foreground"
+                :aria-label="t('common.download')"
+                @click="handleDownloadFamily"
               >
-                <ArrowUpRight class="size-3.5" :stroke-width="1.5" />
-              </RouterLink>
-            </Button>
+                <Download class="size-3.5" :stroke-width="1.5" />
+              </Button>
+              <DeviceInstallSheet
+                v-if="familyFontIds.length > 0"
+                :font-ids="familyFontIds"
+                trigger-variant="icon"
+              />
+              <DetailsButton
+                v-if="family.previewFont?.id"
+                :font-id="family.previewFont.id"
+              />
+            </div>
           </div>
         </div>
       </div>

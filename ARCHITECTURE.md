@@ -262,6 +262,20 @@ A font an account deleted on one of its Macs (§4.4 "Personal removals").
 | `removed_at` | DateTime (tz) | |
 | `confirmed` | BOOLEAN | `false` beyond the safety threshold: nothing is uninstalled elsewhere until the user confirms |
 
+#### `family_likes`
+
+An account's "Liked fonts" (personal favourites, never shared).
+
+| Column | Type | Description |
+|---------|------|-------------|
+| `id` | UUID | PK |
+| `user_id` | UUID (FK → users, CASCADE) | The account |
+| `family_slug` | VARCHAR(500) | The family's slug — its stable identity: a like survives `regroup_all` (new ids) and follows a rename or a merge |
+| `created_at` | DateTime (tz) | |
+
+Unique on (`user_id`, `family_slug`). `is_liked` in family responses is per
+account and is never broadcast over the WebSocket.
+
 #### `harvested_fingerprints`
 
 The hash of a harvested tombstone, once its `fonts` row is gone (§4.4).
@@ -744,6 +758,7 @@ are **implemented** (`/api/font-families` prefix, not `/api/families`):
 | `POST` | `/api/font-families/merge` | Merge |
 | `POST` | `/api/font-families/regroup` | Maintenance rebuild (auto-grouping) |
 | `POST` / `DELETE` | `/api/font-families/{id}/fonts[/{font_id}]` | Add / remove a member |
+| `PUT` / `DELETE` | `/api/font-families/{id}/like` | Like / unlike for the current account (list filter: `?liked=true`, count: `liked` in `/counts`) |
 
 > Auto-grouping runs on each import/sync (`family_grouper`). The manual editing
 > routes exist but are not (yet) exposed in the UI (cf. §4.2).
