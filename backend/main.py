@@ -40,6 +40,7 @@ from backend.routers import (
 )
 from backend.services.accounts import bootstrap_admin_from_env
 from backend.services.backup import run_blob_backup_loop, run_database_backup_loop
+from backend.services.preview_light import run_preview_warmup_loop
 from backend.services.storage import get_storage_backend
 from backend.services.trash import run_purge_loop
 
@@ -65,6 +66,9 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
 
     La sauvegarde automatique (base + polices) ne tourne que si `BACKUP_DIR`
     est configuré — désactivée par défaut, cf. `backend.services.backup`.
+
+    Les aperçus légers de la liste sont préparés en fond, une police à la
+    fois (cf. `backend.services.preview_light`).
     """
     try:
         async with async_session() as db:
@@ -81,6 +85,9 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         asyncio.create_task(run_purge_loop(async_session, get_storage_backend)),
         asyncio.create_task(run_database_backup_loop()),
         asyncio.create_task(run_blob_backup_loop()),
+        asyncio.create_task(
+            run_preview_warmup_loop(async_session, get_storage_backend)
+        ),
     ]
     try:
         yield
