@@ -610,7 +610,8 @@ who may come in and who owns a device, not who owns a font. Tables
 > an identity: a **web session** (`HttpOnly`, `SameSite=Strict` cookie
 > `fontsync_session`, set by `POST /api/auth/login`), a **device token**
 > (`Authorization: Bearer`, from `POST /api/auth/device-login`).
-> Only `GET /health`, the SPA and the entry points of `/api/auth` listed in
+> Only `GET /health`, `GET /health/sync` (counts only: Macs whose `listen` is connected,
+> and how many of them are sync-overdue, for external monitoring; no name or id), the SPA and the entry points of `/api/auth` listed in
 > `backend.auth.PUBLIC_API_PATHS` are public. `/api/*` is checked by an ASGI middleware
 > (`AuthMiddleware`) that answers 401 **before the request body is read**, then again by
 > each router's `require_auth` dependency; admin routes add `require_admin`. A

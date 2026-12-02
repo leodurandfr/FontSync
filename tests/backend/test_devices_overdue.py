@@ -236,3 +236,41 @@ def test_naive_utc_timestamps_on_a_non_utc_host(
 def test_threshold_must_be_positive() -> None:
     with pytest.raises(ValidationError):
         Settings(device_overdue_minutes=0)
+
+
+# --- /health/sync : supervision externe ---------------------------------------
+
+
+async def _health_sync(client: AsyncClient) -> dict:
+    resp = await client.get("/health/sync")  # public : aucun en-tête d'auth
+    assert resp.status_code == 200, resp.text
+    return resp.json()
+
+
+@pytest.mark.asyncio
+async def test_health_sync_counts_connected_overdue_macs(
+    api_client: AsyncClient,
+) -> None:
+    """Le cas du mini (M-39) remonte, sans nom ni identifiant."""
+    stale = await _register(api_client, "stale-mac")
+    fresh = await _register(api_client, "fresh-mac")
+    await _set_last_seen(stale["id"], datetime.now(timezone.utc) - timedelta(hours=2))
+    queues = [
+        (d["id"], ws_manager.subscribe_agent_events(d["id"])) for d in (stale, fresh)
+    ]
+    try:
+        body = await _health_sync(api_client)
+    finally:
+        for device_id, queue in queues:
+            ws_manager.unsubscribe_agent_events(device_id, queue)
+
+    assert body == {"connected": 2, "overdue": 1}
+
+
+@pytest.mark.asyncio
+async def test_health_sync_ignores_macs_that_are_off(api_client: AsyncClient) -> None:
+    """Un Mac éteint (pas de `listen`) n'est pas une panne, même sans sync."""
+    device = await _register(api_client, "sleeping-mac")
+    await _set_last_seen(device["id"], datetime.now(timezone.utc) - timedelta(days=3))
+
+    assert await _health_sync(api_client) == {"connected": 0, "overdue": 0}

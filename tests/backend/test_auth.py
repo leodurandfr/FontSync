@@ -217,7 +217,9 @@ async def test_former_instance_token_opens_nothing(
 # Tout /api, SSE compris : en-tête seulement (`AuthMiddleware` puis
 # `require_auth`) ; `?token=` n'est admis que sur le WebSocket navigateur.
 # Hors `/api` : la santé et, si le frontend est buildé, le repli SPA.
-_PUBLIC_ROUTES = {"/health", "/{full_path:path}"}
+# `/health/sync` : nombres seulement (Mac connectés, Mac en retard), pour la
+# supervision externe ; aucun nom ni identifiant.
+_PUBLIC_ROUTES = {"/health", "/health/sync", "/{full_path:path}"}
 # Routes Starlette (pas FastAPI) admises : la doc OpenAPI (seulement si
 # FONTSYNC_API_DOCS=true depuis P1-5e) et les assets du frontend buildé. Toute autre (`add_route`, `mount`,
 # `WebSocketRoute` brute) échappe à l'énumération ci-dessous : refusée.

@@ -19,12 +19,15 @@ from pathlib import Path
 from fastapi import Depends, FastAPI
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.auth import AuthMiddleware, require_auth
 from backend.config import settings
-from backend.database import async_session
+from backend.database import async_session, get_db
 from backend.host_guard import HostGuardMiddleware
 from backend.logging_filters import install_token_redaction
+from backend.models.device import Device
 from backend.routers import (
     agent_events,
     auth,
@@ -40,9 +43,11 @@ from backend.routers import (
 )
 from backend.services.accounts import bootstrap_admin_from_env
 from backend.services.backup import run_blob_backup_loop, run_database_backup_loop
+from backend.services.device_activity import sync_overdue
 from backend.services.preview_light import run_preview_warmup_loop
 from backend.services.storage import get_storage_backend
 from backend.services.trash import run_purge_loop
+from backend.services.ws_manager import ws_manager
 
 logger = logging.getLogger(__name__)
 
@@ -159,6 +164,23 @@ FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend" / "dist"
 async def health() -> dict[str, str | bool]:
     """Public. `maintenance` : les Mac sont refusés (restauration en cours)."""
     return {"status": "ok", "maintenance": settings.fontsync_maintenance}
+
+
+@app.get("/health/sync")
+async def health_sync(db: AsyncSession = Depends(get_db)) -> dict[str, int]:
+    """Public, pour une supervision externe : les Mac connectés qui ne se
+    synchronisent plus.
+
+    Ne compte que les Mac dont `listen` tient la connexion SSE : un Mac éteint
+    ou en veille n'est pas une panne. Le cas visé est celui du Mac mini (M-39),
+    connecté mais dont le job `sync` ne passe plus. Seulement des nombres,
+    jamais de nom ni d'identifiant : la route est publique.
+    """
+    result = await db.execute(select(Device).where(Device.deleted_at.is_(None)))
+    online = set(ws_manager.connected_sse_devices)
+    connected = [d for d in result.scalars().all() if str(d.id) in online]
+    overdue = sum(1 for d in connected if sync_overdue(d.last_seen_at))
+    return {"connected": len(connected), "overdue": overdue}
 
 
 # Politiques de cache du SPA. Sans en-tête explicite, un cache HTTP a le droit
