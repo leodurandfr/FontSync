@@ -358,7 +358,6 @@ export default {
     suggestions: "Suggestions",
     noSuggestions: "No families to group for now.",
     mergeInto: "Group as “{name}”",
-    reasonVariable: "A variable version and its static styles.",
     reasonStyle: "The weight or style is written in the family name.",
     merge: "Group",
     dismiss: "Dismiss",

@@ -76,54 +76,45 @@ async def diatype(api_client: AsyncClient) -> AsyncClient:
 
 
 @pytest.mark.parametrize(
-    ("name", "base", "rule"),
+    ("name", "base", "stripped"),
     [
-        (DIATYPE_VF, DIATYPE, "variable"),
-        ("InterVariable", "Inter", "variable"),
-        ("Inter VF", "Inter", "variable"),
-        ("Helvetica Bold", "Helvetica", "style"),
-        ("Helvetica Extra Light Italic", "Helvetica", "style"),
-        ("Roboto Condensed", "Roboto Condensed", None),
-        ("Roboto Mono", "Roboto Mono", None),
-        ("Black", "Black", None),
-        ("Novar", "Novar", None),
+        ("Helvetica Bold", "Helvetica", True),
+        ("Helvetica Extra Light Italic", "Helvetica", True),
+        ("Roboto Condensed", "Roboto Condensed", False),
+        ("Roboto Mono", "Roboto Mono", False),
+        ("Black", "Black", False),
+        # « Ultra » / « Extra » seuls sont des noms, pas des graisses.
+        ("GT Ultra", "GT Ultra", False),
+        ("GT Flaire Extra", "GT Flaire Extra", False),
+        ("Helvetica Ultra Bold", "Helvetica", True),
     ],
 )
-def test_family_base(name: str, base: str, rule: str | None) -> None:
-    assert family_base(name) == (base, rule)
+def test_family_base(name: str, base: str, stripped: bool) -> None:
+    assert family_base(name) == (base, stripped)
 
 
 @pytest.mark.asyncio
-async def test_suggestion_finds_the_variable_and_can_be_dismissed(
-    diatype: AsyncClient,
-) -> None:
+async def test_variable_families_are_never_suggested(diatype: AsyncClient) -> None:
+    """Une fonderie livre souvent la variable comme une famille à part : ni
+    « X » + « X Variable », ni « GT Ultra » + « GT Ultra Ultra VF »."""
+    await _upload(diatype, build_ttf(family="GT Ultra"), "gtu.ttf")
+    await _upload(
+        diatype,
+        build_ttf(family="GT Ultra Ultra VF", variable_axes=[("wght", 100, 400, 900)]),
+        "gtuvf.ttf",
+    )
     await _upload(diatype, build_ttf(family="Roboto"), "roboto.ttf")
     await _upload(diatype, build_ttf(family="Roboto Condensed"), "robotoc.ttf")
 
     resp = await diatype.get("/api/font-families/suggestions", headers=AUTH_HEADERS)
     assert resp.status_code == 200, resp.text
-    items = resp.json()["items"]
-    assert len(items) == 1, items  # Roboto Condensed n'est pas proposée
-    suggestion = items[0]
-    assert suggestion["reason"] == "variable"
-    assert suggestion["targetName"] == DIATYPE
-    names = {f["name"]: f for f in suggestion["families"]}
-    assert set(names) == {DIATYPE, DIATYPE_VF}
-    assert names[DIATYPE_VF]["isVariable"] is True
-    assert suggestion["targetFamilyId"] == names[DIATYPE]["id"]
-
-    resp = await diatype.post(
-        "/api/font-families/suggestions/dismiss",
-        headers=AUTH_HEADERS,
-        json={"key": suggestion["key"]},
-    )
-    assert resp.status_code == 204, resp.text
-    resp = await diatype.get("/api/font-families/suggestions", headers=AUTH_HEADERS)
     assert resp.json()["items"] == []
 
 
 @pytest.mark.asyncio
-async def test_style_in_family_name_is_suggested(api_client: AsyncClient) -> None:
+async def test_style_in_family_name_is_suggested_and_dismissed(
+    api_client: AsyncClient,
+) -> None:
     await _upload(api_client, build_ttf(family="Old Grotesk"), "a.ttf")
     await _upload(
         api_client, build_ttf(family="Old Grotesk Bold", weight_class=700), "b.ttf"
@@ -132,6 +123,56 @@ async def test_style_in_family_name_is_suggested(api_client: AsyncClient) -> Non
     [suggestion] = resp.json()["items"]
     assert suggestion["reason"] == "style"
     assert suggestion["targetName"] == "Old Grotesk"
+    names = {f["name"]: f for f in suggestion["families"]}
+    assert suggestion["targetFamilyId"] == names["Old Grotesk"]["id"]
+
+    resp = await api_client.post(
+        "/api/font-families/suggestions/dismiss",
+        headers=AUTH_HEADERS,
+        json={"key": suggestion["key"]},
+    )
+    assert resp.status_code == 204, resp.text
+    resp = await api_client.get("/api/font-families/suggestions", headers=AUTH_HEADERS)
+    assert resp.json()["items"] == []
+
+
+@pytest.mark.asyncio
+async def test_foundry_split_families_are_not_suggested(
+    api_client: AsyncClient,
+) -> None:
+    """« Trois Mille Bold » porte ses tailles optiques : découpe voulue."""
+    for weight, name in ((700, "Trois Bold"), (300, "Trois Light")):
+        for size in ("15", "16", "17"):
+            await _upload(
+                api_client,
+                build_ttf(family=name, subfamily=size, weight_class=weight),
+                f"{name}-{size}.ttf".replace(" ", ""),
+            )
+    resp = await api_client.get("/api/font-families/suggestions", headers=AUTH_HEADERS)
+    assert resp.json()["items"] == []
+
+
+@pytest.mark.asyncio
+async def test_duplicates_of_base_styles_are_not_suggested(
+    api_client: AsyncClient,
+) -> None:
+    """Un « Acme Bold » qui double le Bold d'« Acme » est un doublon : seul le
+    style qui manque (« Acme Light ») est proposé."""
+    await _upload(api_client, build_ttf(family="Acme"), "acme.ttf")
+    await _upload(
+        api_client,
+        build_ttf(family="Acme", subfamily="Bold", weight_class=700),
+        "acme-bold.ttf",
+    )
+    await _upload(
+        api_client, build_ttf(family="Acme Bold", weight_class=700), "dup.ttf"
+    )
+    await _upload(
+        api_client, build_ttf(family="Acme Light", weight_class=300), "light.ttf"
+    )
+    resp = await api_client.get("/api/font-families/suggestions", headers=AUTH_HEADERS)
+    [suggestion] = resp.json()["items"]
+    assert {f["name"] for f in suggestion["families"]} == {"Acme", "Acme Light"}
 
 
 # ---------- Fusion ----------

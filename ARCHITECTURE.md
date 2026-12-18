@@ -359,12 +359,18 @@ Grouping into families is implemented. Two real tables (cf.
    stored in `fonts.style_name_override`; `subfamily_name` keeps the file's
    value and the UI prefers the override.
 
-   **Suggestions** (`services/family_suggestions.py`, `GET /suggestions`) group
-   families sharing a *base* name and the same manufacturer, the base being
-   the name without a variable suffix (« Variable », « VF », « Var ») or
-   trailing weight/slope words (« Bold », « Light Italic »). Width and design
-   words (« Condensed », « Mono ») are never stripped (rule 4). Nothing is
-   applied without a click; dismissed suggestions are kept in
+   **Suggestions** (`services/family_suggestions.py`, `GET /suggestions`) target
+   old fonts that encode the weight in the family name (« Helvetica Bold »):
+   families sharing a *base* name (the name without trailing weight/slope
+   words) and the same manufacturer. « Extra », « Ultra », « Semi », « Demi »
+   are stripped only before a weight (« Extra Light »): alone they are names
+   (« GT Ultra »). Width and design words (« Condensed », « Mono ») are never
+   stripped (rule 4). Not suggested: families holding a variable font (foundries
+   ship the variable as its own family on purpose), shortened families with
+   more than two styles (a deliberate foundry split, e.g. « Trois Mille Bold »
+   and its 21 optical sizes), and shortened families whose styles all exist in
+   the base family (duplicates, handled by Duplicates). Nothing is applied
+   without a click; dismissed suggestions are kept in
    `family_suggestion_dismissals`.
 
 7. **Deterministic family metadata.** A family's `designer` / `manufacturer` /
@@ -783,7 +789,7 @@ are **implemented** (`/api/font-families` prefix, not `/api/families`):
 | `PATCH` | `/api/font-families/{id}` | Rename / edit |
 | `DELETE` | `/api/font-families/{id}` | Delete |
 | `POST` | `/api/font-families/merge` | Merge (optional new `name`); the survivor becomes manual and keeps the absorbed names |
-| `GET` | `/api/font-families/suggestions` | Grouping suggestions (variable + statics, weight in the name) |
+| `GET` | `/api/font-families/suggestions` | Grouping suggestions (weight written in the family name) |
 | `POST` | `/api/font-families/suggestions/dismiss` | Dismiss a suggestion |
 | `POST` | `/api/font-families/regroup` | Maintenance rebuild (auto-grouping; manual families kept) |
 | `POST` | `/api/font-families/{id}/reset` | Back to automatic grouping |

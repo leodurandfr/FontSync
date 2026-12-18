@@ -14,7 +14,7 @@ import { useFamilyCurationStore } from "@/stores/familyCuration";
  * famille gardée.
  */
 
-const DIATYPE = "ABC Diatype Rounded Mono";
+const DIATYPE = "Old Grotesk";
 
 function family(id: string, name: string, styleCount: number) {
   return {
@@ -36,21 +36,21 @@ function family(id: string, name: string, styleCount: number) {
 
 const SUGGESTION = {
   key: "a+b",
-  reason: "variable",
+  reason: "style",
   targetName: DIATYPE,
   targetFamilyId: "a",
   families: [
     { ...family("a", DIATYPE, 2), isVariable: false, previewFontId: null },
     {
-      ...family("b", `${DIATYPE} Variable`, 1),
-      isVariable: true,
+      ...family("b", `${DIATYPE} Bold`, 1),
+      isVariable: false,
       previewFontId: null,
     },
   ],
 };
 
 const LIST = {
-  items: [family("a", DIATYPE, 2), family("b", `${DIATYPE} Variable`, 1)],
+  items: [family("a", DIATYPE, 2), family("b", `${DIATYPE} Bold`, 1)],
   total: 2,
   page: 1,
   perPage: 100,
@@ -131,7 +131,7 @@ describe("FamiliesPage", () => {
     const card = root.querySelector('[data-testid="suggestion"]');
     expect(card?.textContent).toContain(`Regrouper en « ${DIATYPE} »`);
     expect(card?.textContent).toContain(
-      "Une version variable et ses styles statiques.",
+      "La graisse ou le style est écrit dans le nom de famille.",
     );
 
     button(root, "Regrouper").click();

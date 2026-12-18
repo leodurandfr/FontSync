@@ -144,11 +144,7 @@ async function mergeSelection() {
                   {{ t("curation.mergeInto", { name: s.targetName }) }}
                 </p>
                 <p class="text-xs text-muted-foreground">
-                  {{
-                    s.reason === "variable"
-                      ? t("curation.reasonVariable")
-                      : t("curation.reasonStyle")
-                  }}
+                  {{ t("curation.reasonStyle") }}
                 </p>
               </div>
               <div class="flex shrink-0 gap-2">
@@ -176,9 +172,6 @@ async function mergeSelection() {
               >
                 <FamilyNamePreview :name="f.name" :font-id="f.previewFontId" />
                 <span class="flex shrink-0 items-center gap-2">
-                  <Badge v-if="f.isVariable" variant="outline">{{
-                    t("curation.variable")
-                  }}</Badge>
                   <span class="text-xs text-muted-foreground">{{
                     t("curation.styles", { n: f.styleCount })
                   }}</span>

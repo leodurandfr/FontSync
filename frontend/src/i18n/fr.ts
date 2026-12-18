@@ -369,7 +369,6 @@ const fr: typeof en = {
     suggestions: "Suggestions",
     noSuggestions: "Aucune famille à regrouper pour l'instant.",
     mergeInto: "Regrouper en « {name} »",
-    reasonVariable: "Une version variable et ses styles statiques.",
     reasonStyle: "La graisse ou le style est écrit dans le nom de famille.",
     merge: "Regrouper",
     dismiss: "Ignorer",

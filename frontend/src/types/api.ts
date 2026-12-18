@@ -278,8 +278,8 @@ export interface SuggestedFamily {
 
 export interface FamilySuggestion {
   key: string;
-  /** « variable » : version variable + statiques ; « style » : graisse dans le nom. */
-  reason: "variable" | "style";
+  /** « style » : la graisse ou la pente est écrite dans le nom de famille. */
+  reason: "style";
   targetName: string;
   targetFamilyId: string;
   families: SuggestedFamily[];

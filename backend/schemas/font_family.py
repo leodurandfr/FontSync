@@ -195,7 +195,7 @@ class FamilySuggestion(CamelModel):
     """Familles qui semblent n'en faire qu'une, à fusionner d'un clic."""
 
     key: str
-    # « variable » (version variable + statiques) ou « style » (graisse dans le nom).
+    # « style » : la graisse ou la pente est écrite dans le nom de famille.
     reason: str
     target_name: str
     target_family_id: uuid.UUID

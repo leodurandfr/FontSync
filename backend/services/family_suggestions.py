@@ -1,25 +1,33 @@
 """Suggestions de regroupement de familles (« Manage › Familles »).
 
 Le regroupement automatique range une police par nom de famille lu dans le
-fichier. Deux cas fréquents y échappent et donnent plusieurs familles pour une
-seule :
+fichier. De vieilles polices sans nameID 16 encodent la graisse dans le nom de
+famille (« Helvetica Bold », « Helvetica Light ») et donnent ainsi plusieurs
+familles pour une seule.
 
-1. **Variable et statiques** — « ABC Diatype Rounded Mono » et « ABC Diatype
-   Rounded Mono Variable » : la version variable porte un suffixe de nom.
-2. **Graisse dans le nom** — de vieilles polices sans nameID 16 encodent la
-   graisse dans le nom de famille : « Helvetica Bold », « Helvetica Light ».
-
-On calcule pour chaque famille une **base** (nom sans ces suffixes) et on
-propose de fusionner les familles qui partagent la même base et la même
-fonderie. Les mots de chasse ou de dessin (« Condensed », « Mono », « Text »…)
+On calcule pour chaque famille une **base** (nom sans ces mots de graisse ou de
+pente) et on propose de fusionner les familles qui partagent la même base et la
+même fonderie. Les mots de chasse ou de dessin (« Condensed », « Mono », « Text »…)
 ne sont jamais retirés : « Roboto » et « Roboto Condensed » restent deux
 familles (ARCHITECTURE.md §4.2, règle 4).
+
+Une famille au nom raccourci n'est proposée que si elle compte au plus deux
+styles : au-delà, la fonderie a découpé exprès (« Trois Mille Bold » porte 21
+tailles optiques).
+
+Une famille au nom raccourci dont tous les styles (graisse, italique) existent
+déjà dans la famille de base n'est pas proposée : c'est un doublon, pas un
+style égaré.
+
+Les familles qui contiennent une police **variable** ne sont jamais proposées :
+les fonderies livrent souvent la variable comme une famille à part, voulue
+comme telle (« GT Maru » / « GT Maru VF »). Les fusionner reste possible à la
+main.
 
 Rien n'est appliqué ici : l'admin valide chaque suggestion d'un clic, ou
 l'écarte (`family_suggestion_dismissals`).
 """
 
-import re
 import uuid
 from dataclasses import dataclass, field
 
@@ -33,11 +41,6 @@ from backend.models.font_family import (
     FontFamilyMember,
 )
 from backend.services.family_grouper import slugify
-
-# Suffixe « variable » : mot séparé (« Inter Variable », « Inter VF »,
-# « Inter Var ») ou collé après une minuscule (« InterVariable »).
-_GLUED_VARIABLE = re.compile(r"(?<=[a-z])(?:Variable|VF)\s*$")
-_SEPARATED_VARIABLE = re.compile(r"[\s_\-]+(?:variable|var|vf)\s*$", re.IGNORECASE)
 
 # Mots de graisse ou de pente seulement. Jamais de chasse ni de dessin.
 STYLE_WORDS = frozenset(
@@ -64,21 +67,16 @@ STYLE_WORDS = frozenset(
         "fat",
         "italic",
         "oblique",
-        "extra",
-        "ultra",
-        "semi",
-        "demi",
     }
 )
 
+# Au-delà, une famille dont le nom porte une graisse n'est pas proposée.
+MAX_STYLES_FOR_SHORTENED = 2
 
-def strip_variable_suffix(name: str) -> tuple[str, bool]:
-    """Retire un suffixe « Variable »/« VF »/« Var ». Renvoie (nom, retiré ?)."""
-    for pattern in (_SEPARATED_VARIABLE, _GLUED_VARIABLE):
-        stripped = pattern.sub("", name).strip()
-        if stripped != name.strip() and stripped:
-            return stripped, True
-    return name.strip(), False
+# Préfixes de graisse : retirés seulement devant un mot de graisse déjà retiré
+# (« Extra Light »). Seuls, ce sont des noms de famille : « GT Ultra »,
+# « GT Flaire Extra ».
+STYLE_MODIFIERS = frozenset({"extra", "ultra", "semi", "demi"})
 
 
 def strip_style_words(name: str) -> tuple[str, bool]:
@@ -88,23 +86,18 @@ def strip_style_words(name: str) -> tuple[str, bool]:
     """
     words = name.split()
     end = len(words)
-    while end > 1 and words[end - 1].casefold().replace("-", "") in STYLE_WORDS:
-        end -= 1
+    while end > 1:
+        word = words[end - 1].casefold().replace("-", "")
+        if word in STYLE_WORDS or (word in STYLE_MODIFIERS and end < len(words)):
+            end -= 1
+        else:
+            break
     return " ".join(words[:end]), end < len(words)
 
 
-def family_base(name: str) -> tuple[str, str | None]:
-    """Base de regroupement d'un nom de famille, et la règle qui l'a produite.
-
-    Règle : ``"variable"``, ``"style"`` ou ``None`` (nom inchangé).
-    """
-    base, variable = strip_variable_suffix(name)
-    base, style = strip_style_words(base)
-    if variable:
-        return base, "variable"
-    if style:
-        return base, "style"
-    return base, None
+def family_base(name: str) -> tuple[str, bool]:
+    """Base de regroupement d'un nom de famille, et si le nom a été raccourci."""
+    return strip_style_words(name.strip())
 
 
 def suggestion_key(slugs: list[str]) -> str:
@@ -139,8 +132,8 @@ def _norm_manufacturer(value: str | None) -> str | None:
 
 
 def _partition_by_manufacturer(
-    group: list[tuple[SuggestedFamily, str, str | None]],
-) -> list[list[tuple[SuggestedFamily, str, str | None]]]:
+    group: list[tuple[SuggestedFamily, str, bool]],
+) -> list[list[tuple[SuggestedFamily, str, bool]]]:
     """Même fonderie obligatoire. Une famille sans fonderie connue rejoint le
     groupe seulement s'il n'y a qu'une fonderie en jeu (sinon : ambigu)."""
     known: dict[str, list] = {}
@@ -157,8 +150,8 @@ def _partition_by_manufacturer(
 
 
 async def compute_suggestions(db: AsyncSession) -> list[Suggestion]:
-    """Suggestions de fusion, hors suggestions écartées. Ordre stable :
-    variable d'abord, puis par nom."""
+    """Suggestions de fusion, hors suggestions écartées et familles variables.
+    Ordre stable : par nom."""
     rows = (
         await db.execute(
             select(FontFamily, Font)
@@ -170,6 +163,8 @@ async def compute_suggestions(db: AsyncSession) -> list[Suggestion]:
 
     families: dict[uuid.UUID, SuggestedFamily] = {}
     preview_rank: dict[uuid.UUID, tuple[int, int]] = {}
+    # (graisse, italique) de chaque famille : repérer un doublon déguisé.
+    styles: dict[uuid.UUID, set[tuple[int, bool]]] = {}
     for family, font in rows:
         entry = families.get(family.id)
         if entry is None:
@@ -184,16 +179,27 @@ async def compute_suggestions(db: AsyncSession) -> list[Suggestion]:
                 preview_font_id=None,
             )
         entry.style_count += 1
+        styles.setdefault(entry.id, set()).add(
+            (font.weight_class or 400, font.is_italic)
+        )
         entry.is_variable = entry.is_variable or font.is_variable
         rank = (abs((font.weight_class or 400) - 400), 1 if font.is_italic else 0)
         if entry.id not in preview_rank or rank < preview_rank[entry.id]:
             preview_rank[entry.id] = rank
             entry.preview_font_id = font.id
 
-    groups: dict[str, list[tuple[SuggestedFamily, str, str | None]]] = {}
+    groups: dict[str, list[tuple[SuggestedFamily, str, bool]]] = {}
     for entry in families.values():
-        base, rule = family_base(entry.name)
-        groups.setdefault(slugify(base), []).append((entry, base, rule))
+        if entry.is_variable:
+            continue
+        base, stripped = family_base(entry.name)
+        # Une graisse dans le nom n'est un accident que pour une petite famille
+        # (« Helvetica Light » : Light et Light Italic). Une famille déjà
+        # fournie est découpée exprès par la fonderie : « Trois Mille Bold »
+        # porte 21 tailles optiques, « Awesome Serif Italic » 15 styles.
+        if stripped and entry.style_count > MAX_STYLES_FOR_SHORTENED:
+            continue
+        groups.setdefault(slugify(base), []).append((entry, base, stripped))
 
     dismissed = set(
         (await db.execute(select(FamilySuggestionDismissal.key))).scalars().all()
@@ -202,15 +208,27 @@ async def compute_suggestions(db: AsyncSession) -> list[Suggestion]:
     suggestions: list[Suggestion] = []
     for base_slug, group in groups.items():
         for part in _partition_by_manufacturer(group):
+            # Une famille au nom raccourci dont tous les styles existent déjà
+            # dans la famille de base n'apporte rien : ce sont des doublons
+            # (fichiers sans nom de famille, ☝︎TT Interphases Pro Bold), pas des
+            # styles égarés. La page Doublons s'en occupe, pas la fusion.
+            base_entry = next(
+                (e for e, _, _ in part if slugify(e.name) == base_slug), None
+            )
+            if base_entry is not None:
+                part = [
+                    item
+                    for item in part
+                    if not item[2] or not styles[item[0].id] <= styles[base_entry.id]
+                ]
             # Au moins deux familles, et au moins une dont le nom a été raccourci
             # (sinon : homonymes de slug, impossible par construction).
-            if len(part) < 2 or all(rule is None for _, _, rule in part):
+            if len(part) < 2 or not any(stripped for _, _, stripped in part):
                 continue
             members = sorted((item[0] for item in part), key=lambda f: f.name)
             key = suggestion_key([f.slug for f in members])
             if key in dismissed:
                 continue
-            reason = "variable" if any(r == "variable" for _, _, r in part) else "style"
             # Cible : la famille qui porte déjà la base, sinon la plus fournie.
             base_family = next((f for f in members if f.slug == base_slug), None)
             target = base_family or max(members, key=lambda f: f.style_count)
@@ -218,12 +236,12 @@ async def compute_suggestions(db: AsyncSession) -> list[Suggestion]:
             suggestions.append(
                 Suggestion(
                     key=key,
-                    reason=reason,
+                    reason="style",
                     target_name=target_name,
                     target_family_id=target.id,
                     families=members,
                 )
             )
 
-    suggestions.sort(key=lambda s: (s.reason != "variable", s.target_name.casefold()))
+    suggestions.sort(key=lambda s: s.target_name.casefold())
     return suggestions
