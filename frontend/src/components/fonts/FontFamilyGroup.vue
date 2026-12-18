@@ -294,7 +294,35 @@ onMounted(() => {
   }
 });
 
+// ── En-tête collé ─────────────────────────────────────────────────────────
+// L'espace au-dessus de l'en-tête sert de sentinelle : quand il est sorti par le
+// haut de la zone qui défile et que la famille est ouverte, l'en-tête colle →
+// trait de séparation dessous. (La sentinelle n'existe qu'en vue spécimen.)
+const stickySentinelRef = ref<HTMLElement | null>(null);
+const sentinelAbove = ref(false);
+const headerStuck = computed(() => open.value && sentinelAbove.value);
+let stickyObserver: IntersectionObserver | null = null;
+
+watch(stickySentinelRef, (el) => {
+  stickyObserver?.disconnect();
+  stickyObserver = null;
+  sentinelAbove.value = false;
+  if (!el) return;
+  const root = el.closest<HTMLElement>(".overflow-y-auto");
+  stickyObserver = new IntersectionObserver(
+    ([entry]) => {
+      if (!entry) return;
+      const top = entry.rootBounds?.top ?? 0;
+      sentinelAbove.value =
+        !entry.isIntersecting && entry.boundingClientRect.top < top;
+    },
+    { root, threshold: 0 },
+  );
+  stickyObserver.observe(el);
+});
+
 onBeforeUnmount(() => {
+  stickyObserver?.disconnect();
   abortController?.abort();
   if (releaseTimer) clearTimeout(releaseTimer);
   restResizeObserver?.disconnect();
@@ -379,10 +407,15 @@ onBeforeUnmount(() => {
         l'air sous le bandeau collé et -mb-2 le reprend : la mise en page fermée
         ne bouge pas.
       -->
-      <div class="h-5" aria-hidden="true" />
+      <div ref="stickySentinelRef" class="h-5" aria-hidden="true" />
+      <!-- Trait sous le bandeau collé : une ombre de 1px, pas une bordure, pour
+           que rien ne bouge d'un pixel quand il apparaît. -->
       <div
-        class="-mb-2 px-4 pb-2 pt-2 sm:px-8"
-        :class="open ? 'sticky top-0 z-10 bg-background' : ''"
+        class="-mb-2 px-4 pb-2 pt-2 transition-shadow sm:px-8"
+        :class="[
+          open ? 'sticky top-0 z-10 bg-background' : '',
+          headerStuck ? 'shadow-[0_1px_0_0_var(--color-separator)]' : '',
+        ]"
       >
         <!-- Ligne de base commune : nom, styles et auteur au même corps (12px). -->
         <div class="flex items-baseline gap-3">
