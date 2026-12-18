@@ -40,6 +40,8 @@ function setup(updateResponse: Response | Error, versionAfter: string) {
   );
 }
 
+const reload = vi.fn();
+
 describe("useServerUpdate", () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -53,11 +55,13 @@ describe("useServerUpdate", () => {
 
   async function run(updateResponse: Response | Error, versionAfter: string) {
     setup(updateResponse, versionAfter);
-    const u = useServerUpdate();
+    reload.mockReset();
+    const u = useServerUpdate({ reload });
     u.info.value = { version: "0.2.8" } as never;
     const done = u.update();
     await vi.advanceTimersByTimeAsync(5_000);
     await done;
+    await vi.advanceTimersByTimeAsync(2_000);
     return u;
   }
 
@@ -67,6 +71,8 @@ describe("useServerUpdate", () => {
     expect(u.error.value).toBeNull();
     expect(u.info.value?.version).toBe("0.2.9");
     expect(u.alreadyUpToDate.value).toBe(false);
+    // Nouvelle version : l'onglet est rechargé pour charger le nouveau code.
+    expect(reload).toHaveBeenCalledTimes(1);
   });
 
   it("traite une coupure réseau comme le redémarrage attendu", async () => {
@@ -79,6 +85,7 @@ describe("useServerUpdate", () => {
     const u = await run(json(202, { status: "update_requested" }), "0.2.8");
     expect(u.state.value).toBe("done");
     expect(u.alreadyUpToDate.value).toBe(true);
+    expect(reload).not.toHaveBeenCalled();
   });
 
   it("garde les vraies erreurs du serveur (502 avec detail)", async () => {
@@ -88,5 +95,6 @@ describe("useServerUpdate", () => {
     );
     expect(u.state.value).toBe("error");
     expect(u.error.value).toBe("Watchtower a répondu HTTP 401.");
+    expect(reload).not.toHaveBeenCalled();
   });
 });

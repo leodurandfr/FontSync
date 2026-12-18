@@ -16,11 +16,17 @@ import type { SystemInfo } from "@/types/api";
 const HEALTH_POLL_MS = 2000;
 const HEALTH_TIMEOUT_MS = 180_000;
 const GATEWAY_STATUSES = new Set([502, 503, 504]);
+// Laisse le temps de lire « Serveur mis à jour — version … » avant de recharger.
+const RELOAD_DELAY_MS = 1500;
 
 export type UpdateState =
   "idle" | "requesting" | "restarting" | "done" | "error";
 
-export function useServerUpdate() {
+export function useServerUpdate(options: { reload?: () => void } = {}) {
+  // L'onglet garde le code chargé à son ouverture : après une nouvelle version,
+  // on le recharge pour que l'interface suive le serveur (sinon l'ancien code
+  // continue de tourner jusqu'au prochain rechargement manuel).
+  const reload = options.reload ?? (() => window.location.reload());
   const info = ref<SystemInfo | null>(null);
   const state = ref<UpdateState>("idle");
   const error = ref<string | null>(null);
@@ -101,6 +107,9 @@ export function useServerUpdate() {
     const after = await fetchInfo();
     alreadyUpToDate.value = after !== null && after.version === before;
     state.value = "done";
+    if (after !== null && !alreadyUpToDate.value) {
+      setTimeout(reload, RELOAD_DELAY_MS);
+    }
   }
 
   return { info, state, error, alreadyUpToDate, fetchInfo, update };
