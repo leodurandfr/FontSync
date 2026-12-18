@@ -369,7 +369,9 @@ Grouping into families is implemented. Two real tables (cf.
    ship the variable as its own family on purpose), shortened families with
    more than two styles (a deliberate foundry split, e.g. « Trois Mille Bold »
    and its 21 optical sizes), and shortened families whose styles all exist in
-   the base family (duplicates, handled by Duplicates). Nothing is applied
+   the base family (duplicates, handled by Duplicates), and manual families
+   (a merge or split-off is the admin's choice, never suggested back). Nothing
+   is applied
    without a click; dismissed suggestions are kept in
    `family_suggestion_dismissals`.
 

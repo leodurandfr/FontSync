@@ -137,6 +137,30 @@ async def test_style_in_family_name_is_suggested_and_dismissed(
 
 
 @pytest.mark.asyncio
+async def test_manual_split_is_not_suggested_back(api_client: AsyncClient) -> None:
+    """Un style sorti à la main ne revient pas en suggestion de fusion."""
+    await _upload(api_client, build_ttf(family="Old Grotesk"), "a.ttf")
+    await _upload(
+        api_client, build_ttf(family="Old Grotesk Bold", weight_class=700), "b.ttf"
+    )
+    fams = await _families(api_client)
+    result = await _merge(
+        api_client, [fams["Old Grotesk"]["id"], fams["Old Grotesk Bold"]["id"]]
+    )
+    survivor = result["survivingFamilyId"]
+    detail = await _detail(api_client, survivor)
+    bold = next(m for m in detail["members"] if m["weightClass"] == 700)
+    resp = await api_client.post(
+        f"/api/font-families/{survivor}/fonts/{bold['fontId']}/extract",
+        headers=AUTH_HEADERS,
+        json={"name": "Old Grotesk Bold"},
+    )
+    assert resp.status_code == 201, resp.text
+    resp = await api_client.get("/api/font-families/suggestions", headers=AUTH_HEADERS)
+    assert resp.json()["items"] == []
+
+
+@pytest.mark.asyncio
 async def test_foundry_split_families_are_not_suggested(
     api_client: AsyncClient,
 ) -> None:
@@ -362,6 +386,29 @@ async def test_reset_undoes_a_merge(diatype: AsyncClient) -> None:
         "vfi.ttf",
     )
     assert (await _families(diatype))[DIATYPE_VF]["styleCount"] == 2
+
+
+@pytest.mark.asyncio
+async def test_reset_keeps_likes_of_a_renamed_family(diatype: AsyncClient) -> None:
+    fams = await _families(diatype)
+    family_id = fams[DIATYPE]["id"]
+    resp = await diatype.patch(
+        f"/api/font-families/{family_id}",
+        headers=AUTH_HEADERS,
+        json={"name": "Diatype"},
+    )
+    assert resp.status_code == 200, resp.text
+    resp = await diatype.put(
+        f"/api/font-families/{family_id}/like", headers=AUTH_HEADERS
+    )
+    assert resp.status_code == 200, resp.text
+
+    resp = await diatype.post(
+        f"/api/font-families/{family_id}/reset", headers=AUTH_HEADERS
+    )
+    assert resp.status_code == 200, resp.text
+    fams = await _families(diatype)
+    assert fams[DIATYPE]["isLiked"] is True
 
 
 @pytest.mark.asyncio

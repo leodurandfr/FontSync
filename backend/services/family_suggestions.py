@@ -150,7 +150,8 @@ def _partition_by_manufacturer(
 
 
 async def compute_suggestions(db: AsyncSession) -> list[Suggestion]:
-    """Suggestions de fusion, hors suggestions écartées et familles variables.
+    """Suggestions de fusion, hors suggestions écartées, familles variables et
+    familles composées à la main.
     Ordre stable : par nom."""
     rows = (
         await db.execute(
@@ -190,7 +191,9 @@ async def compute_suggestions(db: AsyncSession) -> list[Suggestion]:
 
     groups: dict[str, list[tuple[SuggestedFamily, str, bool]]] = {}
     for entry in families.values():
-        if entry.is_variable:
+        # Une famille composée à la main (fusion, style sorti, renommage) est
+        # un choix de l'admin : la suggestion ne le défait pas.
+        if entry.is_variable or not entry.is_auto_grouped:
             continue
         base, stripped = family_base(entry.name)
         # Une graisse dans le nom n'est un accident que pour une petite famille

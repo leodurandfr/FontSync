@@ -189,8 +189,10 @@ async def _ungroup(db: AsyncSession, family: FontFamily) -> set[uuid.UUID]:
     La famille, ses noms absorbés et ses appartenances disparaissent ; chaque
     police active est rangée de nouveau par son nom de famille. Les polices en
     corbeille le seront à leur restauration (``restore_font`` → ``group_font``).
-    Renvoie les familles qui les accueillent.
+    Renvoie les familles qui les accueillent. Les favoris suivent la famille
+    qui reprend le plus de polices.
     """
+    old_slug = family.slug
     rows = (
         (
             await db.execute(
@@ -212,11 +214,17 @@ async def _ungroup(db: AsyncSession, family: FontFamily) -> set[uuid.UUID]:
     )
     await db.delete(family)
     await db.flush()
-    targets: set[uuid.UUID] = set()
+    received: dict[uuid.UUID, int] = {}
+    slugs: dict[uuid.UUID, str] = {}
     for font in rows:
         if font.deleted_at is None:
-            targets.add((await group_font(font, db)).id)
-    return targets
+            target = await group_font(font, db)
+            received[target.id] = received.get(target.id, 0) + 1
+            slugs[target.id] = target.slug
+    if received:
+        heir = max(received, key=lambda fid: received[fid])
+        await _move_likes(db, old_slug, slugs[heir])
+    return set(received)
 
 
 async def _build_family_response(
