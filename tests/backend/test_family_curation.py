@@ -406,3 +406,18 @@ async def test_members_cannot_curate_the_shared_library(
     # La lecture reste ouverte à tous les comptes.
     resp = await diatype.get("/api/font-families", headers=MEMBER_HEADERS)
     assert resp.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_list_gives_style_names_in_display_order(diatype: AsyncClient) -> None:
+    """Vue Liste : tous les styles à la suite, nom choisi compris."""
+    fams = await _families(diatype)
+    assert fams[DIATYPE]["styleNames"] == ["Regular", "Bold"]
+    vf = await _detail(diatype, fams[DIATYPE_VF]["id"])
+    font_id = vf["members"][0]["fontId"]
+    await diatype.put(
+        f"/api/font-families/{fams[DIATYPE_VF]['id']}/fonts/{font_id}/style-name",
+        headers=AUTH_HEADERS,
+        json={"styleName": "Variable"},
+    )
+    assert (await _families(diatype))[DIATYPE_VF]["styleNames"] == ["Variable"]

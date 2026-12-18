@@ -222,31 +222,37 @@ async def _ungroup(db: AsyncSession, family: FontFamily) -> set[uuid.UUID]:
 async def _build_family_response(
     family: FontFamily, db: AsyncSession, *, liked: bool = False
 ) -> FontFamilyResponse:
-    """Construit la réponse d'une famille avec le preview font."""
-    # Charger le membre le plus proche de Regular (weight 400) pour le preview
-    result = await db.execute(
-        select(FontFamilyMember)
-        .join(FontFamilyMember.font)
-        .where(
-            FontFamilyMember.family_id == family.id,
-            Font.deleted_at.is_(None),
+    """Construit la réponse d'une famille : aperçu (le membre le plus proche
+    de Regular) et noms des styles dans leur ordre d'affichage (vue Liste)."""
+    members = (
+        (
+            await db.execute(
+                select(Font)
+                .join(FontFamilyMember, FontFamilyMember.font_id == Font.id)
+                .where(
+                    FontFamilyMember.family_id == family.id,
+                    Font.deleted_at.is_(None),
+                )
+                .order_by(FontFamilyMember.sort_order)
+            )
         )
-        .order_by(
-            func.abs(func.coalesce(Font.weight_class, 400) - 400),
-            Font.is_italic,
-        )
-        .limit(1)
-        .options(selectinload(FontFamilyMember.font))
+        .scalars()
+        .all()
     )
-    first_member = result.scalar_one_or_none()
 
     preview_font = None
-    if first_member and first_member.font:
-        preview_font = FontPreview(
-            id=first_member.font.id,
-            full_name=first_member.font.full_name,
-            file_format=first_member.font.file_format,
+    if members:
+        rep = min(
+            members,
+            key=lambda f: (abs((f.weight_class or 400) - 400), f.is_italic),
         )
+        preview_font = FontPreview(
+            id=rep.id, full_name=rep.full_name, file_format=rep.file_format
+        )
+    style_names = [
+        f.style_name_override or f.subfamily_name or f.full_name or f.original_filename
+        for f in members
+    ]
 
     return FontFamilyResponse(
         id=family.id,
@@ -259,6 +265,7 @@ async def _build_family_response(
         style_count=family.style_count,
         is_auto_grouped=family.is_auto_grouped,
         preview_font=preview_font,
+        style_names=style_names,
         is_liked=liked,
         created_at=family.created_at,
         updated_at=family.updated_at,

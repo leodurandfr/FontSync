@@ -108,8 +108,12 @@ const category = computed(() => {
   const c = props.family.classification;
   return c ? c.charAt(0).toUpperCase() + c.slice(1) : "";
 });
-const format = computed(() =>
-  (props.family.previewFont?.fileFormat || "").toUpperCase(),
+// Vue Liste : pas de graisses dépliables, donc tous les styles à la suite
+// (repli sur le nombre de styles si la réponse ne les porte pas).
+const styleNamesLine = computed(() =>
+  props.family.styleNames?.length
+    ? props.family.styleNames.join(" · ")
+    : stylesLabel.value,
 );
 const stylesLabel = computed(() =>
   t("fonts.styleCount", props.family.styleCount, {
@@ -345,50 +349,29 @@ onBeforeUnmount(() => {
           ? { name: 'font-detail', params: { id: family.previewFont.id } }
           : undefined
       "
-      class="flex min-h-12 items-center gap-4 px-4 py-2 transition-colors hover:bg-accent sm:px-8"
+      class="flex min-h-12 items-start gap-4 px-4 py-3 transition-colors hover:bg-accent sm:px-8"
     >
-      <span
-        class="min-w-0 flex-1 truncate leading-tight transition-colors group-hover:text-brand"
-        :style="{
-          fontFamily: previewStyle.fontFamily,
-          fontSize: `${typo.fontSize}px`,
-        }"
-      >
-        {{ family.name }}
-      </span>
-      <span
-        class="hidden min-w-[80px] flex-shrink-0 text-[12px] text-muted-foreground sm:inline"
-        >{{ category }}</span
-      >
-      <span
-        class="hidden flex-shrink-0 text-[12px] text-muted-foreground sm:inline"
-        >{{ stylesLabel }}</span
-      >
-      <span
-        v-if="format"
-        class="hidden rounded bg-muted px-1.5 py-0.5 text-[11px] uppercase text-muted-foreground sm:inline"
-        >{{ format }}</span
-      >
+      <!-- Le nom prend toute la largeur ; dessous, la catégorie et tous les
+           styles. Seul le cœur reste, au survol (toujours sur écran tactile). -->
+      <div class="min-w-0 flex-1">
+        <span
+          class="block truncate leading-tight transition-colors group-hover:text-brand"
+          :style="{
+            fontFamily: previewStyle.fontFamily,
+            fontSize: `${typo.fontSize}px`,
+          }"
+        >
+          {{ family.name }}
+        </span>
+        <p class="mt-1 text-[12px] text-muted-foreground">
+          <span v-if="category">{{ category }} · </span>{{ styleNamesLine }}
+        </p>
+      </div>
       <div
-        class="flex items-center gap-1 text-foreground-subtle"
+        class="flex flex-shrink-0 items-center self-center text-foreground-subtle opacity-100 transition-opacity sm:opacity-0 sm:focus-within:opacity-100 sm:group-hover:opacity-100"
         @click.prevent.stop
       >
         <LikeButton :liked="family.isLiked" @toggle="toggleLike" />
-        <Button
-          v-if="familyFontIds.length > 0"
-          variant="ghost"
-          size="icon-sm"
-          class="size-7 text-muted-foreground hover:text-foreground"
-          :aria-label="t('common.download')"
-          @click="handleDownloadFamily"
-        >
-          <Download class="size-3.5" :stroke-width="1.5" />
-        </Button>
-        <DeviceInstallSheet
-          v-if="familyFontIds.length > 0"
-          :font-ids="familyFontIds"
-          trigger-variant="icon"
-        />
       </div>
     </component>
 

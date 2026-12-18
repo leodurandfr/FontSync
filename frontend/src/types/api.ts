@@ -241,6 +241,8 @@ export interface FontFamily {
   styleCount: number;
   isAutoGrouped: boolean;
   previewFont: FontPreviewRef | null;
+  /** Noms des styles actifs, dans l'ordre d'affichage (vue Liste). */
+  styleNames?: string[];
   /** Dans les « Polices aimées » du compte connecté (propre à chacun). */
   isLiked: boolean;
   createdAt: string;

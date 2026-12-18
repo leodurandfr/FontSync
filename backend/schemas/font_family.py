@@ -81,6 +81,9 @@ class FontFamilyResponse(CamelModel):
     style_count: int
     is_auto_grouped: bool
     preview_font: FontPreview | None = None
+    # Noms des styles actifs, dans l'ordre d'affichage (vue Liste : tous les
+    # styles à la suite, faute de liste dépliable).
+    style_names: list[str] = []
     # Dans les « Polices aimées » du compte qui demande. Propre à chacun : jamais
     # diffusé par WebSocket (exclu des événements `family.*`).
     is_liked: bool = False
