@@ -376,7 +376,7 @@ onBeforeUnmount(() => {
           <button
             v-if="isMultiStyle"
             type="button"
-            class="group/toggle flex items-baseline gap-2"
+            class="group/toggle flex flex-shrink-0 items-baseline gap-2 whitespace-nowrap"
             @click="toggle"
             @pointerenter="onPointerEnter"
             @pointerleave="onPointerLeave"
@@ -400,14 +400,22 @@ onBeforeUnmount(() => {
               stylesLabel
             }}</span>
           </button>
-          <span v-else class="text-[12px] font-medium">
+          <span
+            v-else
+            class="flex-shrink-0 whitespace-nowrap text-[12px] font-medium"
+          >
             {{ family.name }}
           </span>
 
-          <span v-if="foundry" class="text-[12px] text-foreground-subtle">{{
-            foundry
-          }}</span>
-          <div class="flex-1" />
+          <!-- Auteur sur une ligne : une longue liste de designers se tronque
+               (texte complet au survol) au lieu de casser l'en-tête. -->
+          <span
+            v-if="foundry"
+            class="min-w-0 flex-1 truncate text-[12px] text-foreground-subtle"
+            :title="foundry"
+            >{{ foundry }}</span
+          >
+          <div v-else class="flex-1" />
           <!--
             Actions au survol seulement, cœur compris (même aimé) : elles
             apparaissent toujours ensemble, à la même place.

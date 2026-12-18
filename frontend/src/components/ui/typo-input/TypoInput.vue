@@ -17,7 +17,9 @@ import { Slider } from "@/components/ui/slider";
  */
 const props = withDefaults(
   defineProps<{
-    icon: Component;
+    /** Icône devant la valeur ; à défaut, `label` (ex. tag d'axe « wght »). */
+    icon?: Component;
+    label?: string;
     min: number;
     max: number;
     step: number;
@@ -75,9 +77,15 @@ function commit(raw: string) {
     >
       <component
         :is="icon"
+        v-if="icon"
         class="size-3 flex-shrink-0 text-foreground-subtle"
         :stroke-width="1.5"
       />
+      <span
+        v-else-if="label"
+        class="flex-shrink-0 font-mono text-[11px] text-foreground-subtle"
+        >{{ label }}</span
+      >
       <input
         v-if="editing"
         ref="inputRef"

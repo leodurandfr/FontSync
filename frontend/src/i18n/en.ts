@@ -53,6 +53,7 @@ export default {
     search: "Search…",
     specimen: "Specimen",
     list: "List",
+    typography: "Size, line height, spacing",
     familyCount: "{n} family | {n} families",
   },
   fonts: {
@@ -68,6 +69,41 @@ export default {
     installedOnCount: "Installed on {n} of your {total} machines",
   },
   fontDetail: {
+    trashFamily: "Move family to trash",
+    trashFamilyConfirm:
+      "The {n} styles of this family leave the library but stay in the Trash, where you can restore them. Macs uninstall them only if “Propagate deletions” is on for that device.",
+    downloadFamily: "Download family",
+    moreActions: "More actions",
+    onYourMacs: "On your Macs",
+    installedCount: "{n} of {total}",
+    offlineHint: "This Mac is offline: you can install once it reconnects.",
+    information: "Information",
+    added: "Added",
+    technical: "Files & technical details",
+    technicalSummary: "{n} file(s) · {size}",
+    selectedStyle: "Selected style: {name}",
+    axes: "Axes",
+    styles: "Styles",
+    stylesHint: "Click a style to preview it",
+    stylesCount: "{n} style | {n} styles",
+    variableCount: "+ {n} variable | + {n} variable",
+    sharedTextHint: "Same text as the library preview · click to edit",
+    glyphCount: "{n} glyphs in the font",
+    glyphSearch: "Character or U+…",
+    showAll: "Show all",
+    showLess: "Show less",
+    samples: {
+      sentence: "Sentence",
+      paragraph: "Paragraph",
+      numbers: "Numbers",
+      alphabet: "Alphabet",
+    },
+    sampleTexts: {
+      paragraph:
+        "Every typeface has a voice of its own. A few lines of running text show its rhythm, the colour it gives the page and how easily the eye travels from one line to the next. Accents, figures and punctuation matter as much as the capitals.",
+      numbers: "0123456789\n½ ¼ ¾ · $ € £ ¥ · + − × ÷ = % # {'@'} &",
+      alphabet: "ABCDEFGHIJKLMNOPQRSTUVWXYZ\nabcdefghijklmnopqrstuvwxyz",
+    },
     trash: "Move to trash",
     trashTitle: "Move “{name}” to the trash?",
     trashConfirm:
@@ -370,8 +406,6 @@ export default {
     // stale, the agent has it rebuilt and that takes longer. The message covers
     // both cases without promising a delay that usually doesn't happen — and
     // without letting the wait read as a failure.
-    indexing: "Installing",
-    indexingHint:
-      "The file is copied. If it doesn't show up right away, macOS is rebuilding its font index — allow up to a minute.",
+    indexing: "Installing…",
   },
 };

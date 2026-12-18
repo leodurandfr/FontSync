@@ -55,6 +55,7 @@ const fr: typeof en = {
     search: "Rechercher…",
     specimen: "Specimen",
     list: "Liste",
+    typography: "Taille, interligne, interlettrage",
     familyCount: "{n} famille | {n} familles",
   },
   fonts: {
@@ -71,6 +72,42 @@ const fr: typeof en = {
     installedOnCount: "Installée sur {n} de vos {total} machines",
   },
   fontDetail: {
+    trashFamily: "Mettre la famille à la corbeille",
+    trashFamilyConfirm:
+      "Les {n} styles de cette famille sortent de la bibliothèque mais restent dans la Corbeille, d'où vous pouvez les restaurer. Un Mac ne les désinstalle que si « Propager les suppressions » est activé pour cet appareil.",
+    downloadFamily: "Télécharger la famille",
+    moreActions: "Plus d'actions",
+    onYourMacs: "Sur vos Mac",
+    installedCount: "{n} sur {total}",
+    offlineHint:
+      "Ce Mac est hors ligne : l'installation sera possible à sa reconnexion.",
+    information: "Informations",
+    added: "Ajoutée le",
+    technical: "Fichiers et détails techniques",
+    technicalSummary: "{n} fichier(s) · {size}",
+    selectedStyle: "Style choisi : {name}",
+    axes: "Axes",
+    styles: "Styles",
+    stylesHint: "Cliquer un style pour l'afficher",
+    stylesCount: "{n} style | {n} styles",
+    variableCount: "+ {n} variable | + {n} variables",
+    sharedTextHint: "Même texte que la bibliothèque · cliquer pour le modifier",
+    glyphCount: "{n} glyphes dans la police",
+    glyphSearch: "Caractère ou U+…",
+    showAll: "Tout afficher",
+    showLess: "Afficher moins",
+    samples: {
+      sentence: "Phrase",
+      paragraph: "Paragraphe",
+      numbers: "Chiffres",
+      alphabet: "Alphabet",
+    },
+    sampleTexts: {
+      paragraph:
+        "Chaque caractère a sa propre voix. Quelques lignes de texte courant révèlent son rythme, le gris qu'il donne à la page et l'aisance avec laquelle l'œil passe d'une ligne à l'autre. Les accents, les chiffres et la ponctuation comptent autant que les capitales.",
+      numbers: "0123456789\n½ ¼ ¾ · $ € £ ¥ · + − × ÷ = % # {'@'} &",
+      alphabet: "ABCDEFGHIJKLMNOPQRSTUVWXYZ\nabcdefghijklmnopqrstuvwxyz",
+    },
     trash: "Mettre à la corbeille",
     trashTitle: "Mettre « {name} » à la corbeille ?",
     trashConfirm:
@@ -380,9 +417,7 @@ const fr: typeof en = {
     // macOS s'est figé, l'agent le fait reconstruire et ça prend plus longtemps.
     // Le message couvre les deux cas sans promettre un délai qui n'a pas lieu
     // d'être — et sans laisser l'attente passer pour un échec.
-    indexing: "Installation en cours",
-    indexingHint:
-      "Le fichier est copié. Si elle n'apparaît pas tout de suite, macOS reconstruit son index de polices — comptez jusqu'à une minute.",
+    indexing: "Installation…",
   },
 };
 
