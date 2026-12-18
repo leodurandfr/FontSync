@@ -6,6 +6,8 @@ export interface Font {
   fileFormat: string;
   familyName: string | null;
   subfamilyName: string | null;
+  /** Nom de style choisi dans « Manage › Familles » (le fichier garde `subfamilyName`). */
+  styleNameOverride?: string | null;
   fullName: string | null;
   postscriptName: string | null;
   version: string | null;
@@ -251,12 +253,42 @@ export interface FamilyMember {
   originalFilename: string;
   fullName: string | null;
   subfamilyName: string | null;
+  /** Nom de style choisi dans « Manage › Familles » (le fichier garde `subfamilyName`). */
+  styleNameOverride?: string | null;
   postscriptName: string | null;
   fileFormat: string;
   fileSize: number;
   weightClass: number | null;
   isItalic: boolean;
   isVariable: boolean;
+}
+
+// ---------- Regroupement manuel (« Manage › Familles ») ----------
+
+export interface SuggestedFamily {
+  id: string;
+  name: string;
+  slug: string;
+  manufacturer: string | null;
+  styleCount: number;
+  isAutoGrouped: boolean;
+  isVariable: boolean;
+  previewFontId: string | null;
+}
+
+export interface FamilySuggestion {
+  key: string;
+  /** « variable » : version variable + statiques ; « style » : graisse dans le nom. */
+  reason: "variable" | "style";
+  targetName: string;
+  targetFamilyId: string;
+  families: SuggestedFamily[];
+}
+
+export interface MergeResult {
+  survivingFamilyId: string;
+  fontsMoved: number;
+  familiesDeleted: number;
 }
 
 export interface FontFamilyDetail extends FontFamily {
@@ -303,7 +335,8 @@ export type WsEventType =
   | "family.updated"
   | "family.deleted"
   | "family.merged"
-  | "families.regrouped";
+  | "families.regrouped"
+  | "families.changed";
 
 export interface WsMessage {
   type: WsEventType;

@@ -48,6 +48,9 @@ class FamilyMemberResponse(CamelModel):
     original_filename: str
     full_name: str | None = None
     subfamily_name: str | None = None
+    # Nom de style choisi dans « Manage › Familles » (le fichier, lui, garde
+    # `subfamily_name`). L'affichage préfère celui-ci quand il existe.
+    style_name_override: str | None = None
     postscript_name: str | None = None
     file_format: str
     file_size: int
@@ -152,6 +155,59 @@ class MergeFamilies(CamelModel):
 
     family_ids: list[uuid.UUID] = Field(..., min_length=2)
     target_family_id: uuid.UUID | None = None
+    # Nom de la famille fusionnée (par défaut : celui de la survivante).
+    name: str | None = Field(None, min_length=1, max_length=500)
+
+
+class ExtractFont(CamelModel):
+    """Sortie d'un style dans sa propre famille."""
+
+    name: str | None = Field(None, min_length=1, max_length=500)
+
+
+class StyleNameUpdate(CamelModel):
+    """Nom de style affiché ; ``null`` ou vide rend le nom lu dans le fichier."""
+
+    style_name: str | None = Field(None, max_length=200)
+
+
+class ResetResult(CamelModel):
+    """Retour au regroupement automatique d'une famille manuelle."""
+
+    fonts_regrouped: int
+    family_ids: list[uuid.UUID]
+
+
+class SuggestedFamily(CamelModel):
+    """Une famille d'une suggestion de regroupement."""
+
+    id: uuid.UUID
+    name: str
+    slug: str
+    manufacturer: str | None = None
+    style_count: int
+    is_auto_grouped: bool
+    is_variable: bool
+    preview_font_id: uuid.UUID | None = None
+
+
+class FamilySuggestion(CamelModel):
+    """Familles qui semblent n'en faire qu'une, à fusionner d'un clic."""
+
+    key: str
+    # « variable » (version variable + statiques) ou « style » (graisse dans le nom).
+    reason: str
+    target_name: str
+    target_family_id: uuid.UUID
+    families: list[SuggestedFamily]
+
+
+class FamilySuggestionList(CamelModel):
+    items: list[FamilySuggestion]
+
+
+class DismissSuggestion(CamelModel):
+    key: str = Field(..., min_length=1, max_length=1100)
 
 
 class MergeResult(CamelModel):

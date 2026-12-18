@@ -434,6 +434,7 @@ const WEIGHT_LABELS: Record<number, string> = {
 };
 
 function memberLabel(m: FamilyMember): string {
+  if (m.styleNameOverride) return m.styleNameOverride;
   if (m.subfamilyName) return m.subfamilyName;
   const base = m.weightClass
     ? (WEIGHT_LABELS[m.weightClass] ?? `${m.weightClass}`)
@@ -443,7 +444,9 @@ function memberLabel(m: FamilyMember): string {
 
 const selectedLabel = computed(() => {
   const m = members.value.find((x) => x.fontId === props.id);
-  return m ? memberLabel(m) : (font.value?.subfamilyName ?? "");
+  return m
+    ? memberLabel(m)
+    : (font.value?.styleNameOverride ?? font.value?.subfamilyName ?? "");
 });
 
 function selectStyle(fontId: string) {

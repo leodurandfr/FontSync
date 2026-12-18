@@ -14,16 +14,25 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 from sqlalchemy.orm import selectinload
 
-from backend.auth import Principal, require_auth
+from backend.auth import Principal, require_admin, require_auth
 from backend.database import get_db
 from backend.models.family_like import FamilyLike
 from backend.models.font import Font
-from backend.models.font_family import FontFamily, FontFamilyMember
+from backend.models.font_family import (
+    FamilySuggestionDismissal,
+    FontFamily,
+    FontFamilyAlias,
+    FontFamilyMember,
+)
 from backend.schemas.font_family import (
     AddFontsToFamily,
+    DismissSuggestion,
+    ExtractFont,
     FamilyLikeState,
     FamilyMemberResponse,
     FamilySortField,
+    FamilySuggestion,
+    FamilySuggestionList,
     FontFamilyCounts,
     FontFamilyCreate,
     FontFamilyDetailResponse,
@@ -34,14 +43,21 @@ from backend.schemas.font_family import (
     MergeFamilies,
     MergeResult,
     RegroupStats,
+    ResetResult,
     SortOrder,
+    StyleNameUpdate,
+    SuggestedFamily,
 )
 from backend.services.family_grouper import (
     compute_sort_order,
     ensure_unique_slug,
+    group_font,
+    refresh_family_metadata,
     regroup_all,
+    resolve_family_name,
     slugify,
 )
+from backend.services.family_suggestions import compute_suggestions
 from backend.services.storage import StorageBackend, get_storage_backend
 from backend.services.ws_manager import ws_manager
 
@@ -96,6 +112,111 @@ async def _move_likes(db: AsyncSession, old_slug: str, new_slug: str) -> None:
             await db.delete(like)
         else:
             like.family_slug = new_slug
+
+
+async def _recount(db: AsyncSession, family: FontFamily) -> None:
+    """Recale ``style_count`` sur les membres actifs (hors corbeille)."""
+    await db.flush()
+    count = (
+        await db.execute(
+            select(func.count())
+            .select_from(FontFamilyMember)
+            .join(FontFamilyMember.font)
+            .where(
+                FontFamilyMember.family_id == family.id,
+                Font.deleted_at.is_(None),
+            )
+        )
+    ).scalar() or 0
+    family.style_count = count
+    family.updated_at = datetime.now(timezone.utc)
+
+
+async def _absorb_slug(db: AsyncSession, family: FontFamily, slug: str) -> None:
+    """Enregistre ``slug`` comme nom absorbé par ``family`` : les polices à venir
+    de ce nom la rejoindront (cf. ``find_family_for_slug``)."""
+    if slug == family.slug:
+        return
+    alias = await db.get(FontFamilyAlias, slug)
+    if alias is None:
+        db.add(FontFamilyAlias(slug=slug, family_id=family.id))
+    else:
+        alias.family_id = family.id
+
+
+async def _rename(db: AsyncSession, family: FontFamily, name: str) -> None:
+    """Renomme une famille. L'ancien nom reste absorbé par elle, et les favoris
+    suivent le nouveau slug."""
+    name = name.strip()
+    old_slug = family.slug
+    new_slug = await ensure_unique_slug(db, slugify(name), owner_id=family.id)
+    own_alias = await db.get(FontFamilyAlias, new_slug)
+    if own_alias is not None:
+        await db.delete(own_alias)
+        await db.flush()
+    family.name = name
+    family.slug = new_slug
+    if new_slug != old_slug:
+        await _absorb_slug(db, family, old_slug)
+        await _move_likes(db, old_slug, new_slug)
+
+
+async def _drop_if_empty(db: AsyncSession, family: FontFamily) -> bool:
+    """Supprime une famille qui n'a plus aucun membre (corbeille comprise)."""
+    await db.flush()
+    remaining = (
+        await db.execute(
+            select(func.count())
+            .select_from(FontFamilyMember)
+            .where(FontFamilyMember.family_id == family.id)
+        )
+    ).scalar() or 0
+    if remaining:
+        return False
+    await db.delete(family)
+    await db.flush()
+    return True
+
+
+async def _broadcast_changed() -> None:
+    """Prévient les navigateurs ouverts : la liste des familles a changé."""
+    await ws_manager.broadcast_to_clients({"type": "families.changed", "data": {}})
+
+
+async def _ungroup(db: AsyncSession, family: FontFamily) -> set[uuid.UUID]:
+    """Rend les polices d'une famille au regroupement automatique.
+
+    La famille, ses noms absorbés et ses appartenances disparaissent ; chaque
+    police active est rangée de nouveau par son nom de famille. Les polices en
+    corbeille le seront à leur restauration (``restore_font`` → ``group_font``).
+    Renvoie les familles qui les accueillent.
+    """
+    rows = (
+        (
+            await db.execute(
+                select(Font)
+                .join(FontFamilyMember, FontFamilyMember.font_id == Font.id)
+                .where(FontFamilyMember.family_id == family.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    await db.execute(
+        FontFamilyAlias.__table__.delete().where(FontFamilyAlias.family_id == family.id)
+    )
+    await db.execute(
+        FontFamilyMember.__table__.delete().where(
+            FontFamilyMember.family_id == family.id
+        )
+    )
+    await db.delete(family)
+    await db.flush()
+    targets: set[uuid.UUID] = set()
+    for font in rows:
+        if font.deleted_at is None:
+            targets.add((await group_font(font, db)).id)
+    return targets
 
 
 async def _build_family_response(
@@ -257,19 +378,22 @@ async def count_families(
 async def merge_families(
     body: MergeFamilies,
     db: AsyncSession = Depends(get_db),
+    _admin: Principal = Depends(require_admin),
 ) -> MergeResult:
     """Fusionne plusieurs familles en une seule.
 
-    Si target_family_id est fourni, cette famille est conservée.
-    Sinon, la famille avec le plus de styles est conservée.
+    Si target_family_id est fourni, cette famille est conservée. Sinon, la
+    famille avec le plus de styles est conservée. La survivante devient
+    **manuelle** : la fusion survit aux regroupements automatiques, et les noms
+    des familles absorbées lui restent attachés (les polices à venir de ces noms
+    la rejoignent).
     """
-    # Charger toutes les familles
     families: list[FontFamily] = []
-    for fid in body.family_ids:
-        family = await _get_family_or_404(fid, db)
-        families.append(family)
+    for fid in dict.fromkeys(body.family_ids):
+        families.append(await _get_family_or_404(fid, db))
+    if len(families) < 2:
+        raise HTTPException(status_code=400, detail="Il faut au moins deux familles.")
 
-    # Déterminer la famille survivante
     if body.target_family_id is not None:
         survivor = next((f for f in families if f.id == body.target_family_id), None)
         if survivor is None:
@@ -278,44 +402,53 @@ async def merge_families(
                 detail="target_family_id doit faire partie de family_ids.",
             )
     else:
-        # Automatique : garder celle avec le plus de styles
         survivor = max(families, key=lambda f: f.style_count)
 
     to_merge = [f for f in families if f.id != survivor.id]
     fonts_moved = 0
 
     for source_family in to_merge:
-        # Récupérer les membres de la famille source
-        result = await db.execute(
-            select(FontFamilyMember).where(
-                FontFamilyMember.family_id == source_family.id
+        members = (
+            (
+                await db.execute(
+                    select(FontFamilyMember).where(
+                        FontFamilyMember.family_id == source_family.id
+                    )
+                )
             )
+            .scalars()
+            .all()
         )
-        members = result.scalars().all()
-
         for member in members:
             member.family_id = survivor.id
             fonts_moved += 1
-
+        # Les noms déjà absorbés par la source passent à la survivante.
+        aliases = (
+            (
+                await db.execute(
+                    select(FontFamilyAlias).where(
+                        FontFamilyAlias.family_id == source_family.id
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        for alias in aliases:
+            alias.family_id = survivor.id
         # Les favoris de la famille absorbée suivent la survivante.
         await _move_likes(db, source_family.slug, survivor.slug)
-        # Flush les déplacements avant de supprimer la famille source
         await db.flush()
-        # Supprimer la famille source (les membres sont déjà déplacés)
+        source_slug = source_family.slug
         await db.delete(source_family)
+        await db.flush()
+        await _absorb_slug(db, survivor, source_slug)
 
-    # Recalculer style_count depuis les données réelles (hors soft-deleted)
-    count_result = await db.execute(
-        select(func.count())
-        .select_from(FontFamilyMember)
-        .join(FontFamilyMember.font)
-        .where(
-            FontFamilyMember.family_id == survivor.id,
-            Font.deleted_at.is_(None),
-        )
-    )
-    survivor.style_count = count_result.scalar() or 0
-    survivor.updated_at = datetime.now(timezone.utc)
+    survivor.is_auto_grouped = False
+    if body.name is not None and body.name.strip() != survivor.name:
+        await _rename(db, survivor, body.name)
+    await _recount(db, survivor)
+    await refresh_family_metadata(db, survivor)
     await db.commit()
 
     result = MergeResult(
@@ -329,17 +462,55 @@ async def merge_families(
     return result
 
 
+# ---------- Suggestions (avant /{family_id}) ----------
+
+
+@router.get("/suggestions", response_model=FamilySuggestionList)
+async def list_suggestions(
+    db: AsyncSession = Depends(get_db),
+    _admin: Principal = Depends(require_admin),
+) -> FamilySuggestionList:
+    """Familles qui semblent n'en faire qu'une (version variable, graisse dans
+    le nom), hors suggestions écartées. Rien n'est appliqué."""
+    suggestions = await compute_suggestions(db)
+    return FamilySuggestionList(
+        items=[
+            FamilySuggestion(
+                key=sug.key,
+                reason=sug.reason,
+                target_name=sug.target_name,
+                target_family_id=sug.target_family_id,
+                families=[SuggestedFamily(**vars(f)) for f in sug.families],
+            )
+            for sug in suggestions
+        ]
+    )
+
+
+@router.post("/suggestions/dismiss", status_code=204)
+async def dismiss_suggestion(
+    body: DismissSuggestion,
+    db: AsyncSession = Depends(get_db),
+    _admin: Principal = Depends(require_admin),
+) -> None:
+    """Écarte une suggestion : elle ne sera plus proposée."""
+    if await db.get(FamilySuggestionDismissal, body.key) is None:
+        db.add(FamilySuggestionDismissal(key=body.key))
+        await db.commit()
+
+
 # ---------- Regroupement (avant /{family_id} pour éviter les conflits de route) ----------
 
 
 @router.post("/regroup", response_model=RegroupStats)
 async def regroup_fonts(
     db: AsyncSession = Depends(get_db),
+    _admin: Principal = Depends(require_admin),
 ) -> RegroupStats:
     """Regroupe toutes les fonts en familles.
 
     Utile après la migration initiale ou pour recalculer les familles
-    après un import massif.
+    après un import massif. Les familles manuelles sont conservées.
     """
     stats = await regroup_all(db)
     await db.commit()
@@ -394,6 +565,7 @@ async def get_family(
                     original_filename=font.original_filename,
                     full_name=font.full_name,
                     subfamily_name=font.subfamily_name,
+                    style_name_override=font.style_name_override,
                     postscript_name=font.postscript_name,
                     file_format=font.file_format,
                     file_size=font.file_size,
@@ -553,11 +725,12 @@ def _unique_archive_name(font: Font, used: set[str]) -> str:
 async def create_family(
     body: FontFamilyCreate,
     db: AsyncSession = Depends(get_db),
+    _admin: Principal = Depends(require_admin),
 ) -> FontFamilyResponse:
     """Crée une famille manuellement."""
     slug = await ensure_unique_slug(db, slugify(body.name))
     family = FontFamily(
-        name=body.name,
+        name=body.name.strip(),
         slug=slug,
         description=body.description,
         is_auto_grouped=False,
@@ -586,18 +759,19 @@ async def update_family(
     family_id: uuid.UUID,
     body: FontFamilyUpdate,
     db: AsyncSession = Depends(get_db),
+    _admin: Principal = Depends(require_admin),
 ) -> FontFamilyResponse:
-    """Modifie une famille."""
+    """Modifie une famille. La renommer la rend manuelle, et son ancien nom lui
+    reste attaché (les polices à venir de ce nom la rejoignent)."""
     family = await _get_family_or_404(family_id, db)
     update_data = body.model_dump(exclude_unset=True)
     if not update_data:
         raise HTTPException(status_code=400, detail="Aucun champ à modifier.")
 
-    # Si le nom change, recalculer le slug
-    if "name" in update_data:
-        old_slug = family.slug
-        family.slug = await ensure_unique_slug(db, slugify(update_data["name"]))
-        await _move_likes(db, old_slug, family.slug)
+    name = update_data.pop("name", None)
+    if name is not None and name.strip() != family.name:
+        await _rename(db, family, name)
+        family.is_auto_grouped = False
 
     for field, value in update_data.items():
         setattr(family, field, value)
@@ -617,28 +791,38 @@ async def update_family(
     return response
 
 
-# ---------- Suppression ----------
+# ---------- Suppression / retour à l'automatique ----------
+
+
+@router.post("/{family_id}/reset", response_model=ResetResult)
+async def reset_family(
+    family_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    _admin: Principal = Depends(require_admin),
+) -> ResetResult:
+    """Défait le regroupement manuel d'une famille : ses polices retournent
+    chacune dans la famille de leur nom, comme à l'import."""
+    family = await _get_family_or_404(family_id, db)
+    count = family.style_count
+    targets = await _ungroup(db, family)
+    for target_id in targets:
+        target = await db.get(FontFamily, target_id)
+        if target is not None:
+            await _recount(db, target)
+    await db.commit()
+    await _broadcast_changed()
+    return ResetResult(fonts_regrouped=count, family_ids=sorted(targets))
 
 
 @router.delete("/{family_id}", status_code=204)
 async def delete_family(
     family_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
+    _admin: Principal = Depends(require_admin),
 ) -> None:
-    """Supprime une famille. Les fonts deviennent orphelines."""
-    family = await _get_family_or_404(family_id, db)
-    # Supprimer les membres (les fonts restent intactes)
-    await db.execute(
-        FontFamilyMember.__table__.delete().where(
-            FontFamilyMember.family_id == family.id
-        )
-    )
-    family_id_str = str(family.id)
-    await db.delete(family)
-    await db.commit()
-    await ws_manager.broadcast_to_clients(
-        {"type": "family.deleted", "data": {"id": family_id_str}}
-    )
+    """Supprime une famille. Ses polices ne disparaissent pas : elles retournent
+    au regroupement automatique (une police sans famille serait invisible)."""
+    await reset_family(family_id, db, _admin)
 
 
 # ---------- Gestion des fonts dans une famille ----------
@@ -649,95 +833,144 @@ async def add_fonts_to_family(
     family_id: uuid.UUID,
     body: AddFontsToFamily,
     db: AsyncSession = Depends(get_db),
-    principal: Principal | None = Depends(require_auth),
+    principal: Principal = Depends(require_admin),
 ) -> FontFamilyDetailResponse:
-    """Ajoute une ou plusieurs fonts à cette famille."""
+    """Déplace une ou plusieurs fonts dans cette famille, qui devient manuelle
+    (le choix survit aux regroupements automatiques). Une famille d'origine
+    vidée disparaît."""
     family = await _get_family_or_404(family_id, db)
+    sources: dict[uuid.UUID, FontFamily] = {}
 
-    for font_id in body.font_ids:
-        # Vérifier que la font existe
-        font_result = await db.execute(
-            select(Font).where(Font.id == font_id, Font.deleted_at.is_(None))
-        )
-        font = font_result.scalar_one_or_none()
+    for font_id in dict.fromkeys(body.font_ids):
+        font = (
+            await db.execute(
+                select(Font).where(Font.id == font_id, Font.deleted_at.is_(None))
+            )
+        ).scalar_one_or_none()
         if font is None:
             raise HTTPException(status_code=404, detail=f"Font {font_id} non trouvée.")
 
-        # Retirer de la famille précédente si applicable
-        existing = await db.execute(
-            select(FontFamilyMember).where(FontFamilyMember.font_id == font_id)
-        )
-        old_member = existing.scalar_one_or_none()
+        old_member = (
+            await db.execute(
+                select(FontFamilyMember).where(FontFamilyMember.font_id == font_id)
+            )
+        ).scalar_one_or_none()
         if old_member is not None:
             if old_member.family_id == family.id:
-                continue  # Déjà dans cette famille
+                continue
             old_family = await db.get(FontFamily, old_member.family_id)
             if old_family is not None:
-                old_family.style_count = max(0, old_family.style_count - 1)
-                old_family.updated_at = datetime.now(timezone.utc)
-            await db.delete(old_member)
-            await db.flush()
+                sources[old_family.id] = old_family
+            old_member.family_id = family.id
+        else:
+            db.add(
+                FontFamilyMember(
+                    font_id=font.id,
+                    family_id=family.id,
+                    sort_order=compute_sort_order(font.weight_class, font.is_italic),
+                )
+            )
 
-        # Ajouter à la nouvelle famille
-        member = FontFamilyMember(
-            font_id=font.id,
-            family_id=family.id,
-            sort_order=compute_sort_order(font.weight_class, font.is_italic),
-        )
-        db.add(member)
-        family.style_count += 1
-
-    family.updated_at = datetime.now(timezone.utc)
+    family.is_auto_grouped = False
+    await _recount(db, family)
+    await refresh_family_metadata(db, family)
+    for source in sources.values():
+        if not await _drop_if_empty(db, source):
+            await _recount(db, source)
+            await refresh_family_metadata(db, source)
     await db.commit()
-    await db.refresh(family)
-
-    response = await _build_family_response(family, db)
-    await ws_manager.broadcast_to_clients(
-        {
-            "type": "family.updated",
-            "data": response.model_dump(
-                mode="json", by_alias=True, exclude={"is_liked"}
-            ),
-        }
-    )
-
-    # Retourner le détail complet
+    await _broadcast_changed()
     return await get_family(family_id, db, principal)
 
 
-@router.delete("/{family_id}/fonts/{font_id}", status_code=204)
-async def remove_font_from_family(
+@router.post(
+    "/{family_id}/fonts/{font_id}/extract",
+    response_model=FontFamilyDetailResponse,
+    status_code=201,
+)
+async def extract_font(
     family_id: uuid.UUID,
     font_id: uuid.UUID,
+    body: ExtractFont,
     db: AsyncSession = Depends(get_db),
-) -> None:
-    """Retire une font de la famille."""
-    family = await _get_family_or_404(family_id, db)
+    principal: Principal = Depends(require_admin),
+) -> FontFamilyDetailResponse:
+    """Sort un style de sa famille, dans une nouvelle famille manuelle.
 
-    result = await db.execute(
-        select(FontFamilyMember).where(
-            FontFamilyMember.font_id == font_id,
-            FontFamilyMember.family_id == family_id,
+    Remplace l'ancien ``DELETE /{id}/fonts/{font_id}``, qui laissait la police
+    sans famille — donc invisible.
+    """
+    family = await _get_family_or_404(family_id, db)
+    member = (
+        await db.execute(
+            select(FontFamilyMember).where(
+                FontFamilyMember.font_id == font_id,
+                FontFamilyMember.family_id == family_id,
+            )
         )
-    )
-    member = result.scalar_one_or_none()
+    ).scalar_one_or_none()
     if member is None:
         raise HTTPException(
             status_code=404,
             detail="Cette font n'appartient pas à cette famille.",
         )
-
-    await db.delete(member)
-    family.style_count = max(0, family.style_count - 1)
-    family.updated_at = datetime.now(timezone.utc)
-    await db.commit()
-
-    response = await _build_family_response(family, db)
-    await ws_manager.broadcast_to_clients(
-        {
-            "type": "family.updated",
-            "data": response.model_dump(
-                mode="json", by_alias=True, exclude={"is_liked"}
-            ),
-        }
+    font = await db.get(Font, font_id)
+    assert font is not None  # FK
+    name = (body.name or "").strip() or (font.full_name or resolve_family_name(font))
+    new_family = FontFamily(
+        name=name,
+        slug=await ensure_unique_slug(db, slugify(name)),
+        is_auto_grouped=False,
+        style_count=0,
     )
+    db.add(new_family)
+    await db.flush()
+    member.family_id = new_family.id
+
+    await _recount(db, new_family)
+    await refresh_family_metadata(db, new_family)
+    if not await _drop_if_empty(db, family):
+        await _recount(db, family)
+        await refresh_family_metadata(db, family)
+    await db.commit()
+    await _broadcast_changed()
+    return await get_family(new_family.id, db, principal)
+
+
+@router.put(
+    "/{family_id}/fonts/{font_id}/style-name",
+    response_model=FontFamilyDetailResponse,
+)
+async def set_style_name(
+    family_id: uuid.UUID,
+    font_id: uuid.UUID,
+    body: StyleNameUpdate,
+    db: AsyncSession = Depends(get_db),
+    principal: Principal = Depends(require_admin),
+) -> FontFamilyDetailResponse:
+    """Renomme un style **côté serveur** : le fichier n'est jamais réécrit (son
+    empreinte changerait). ``null`` ou vide rend le nom lu dans le fichier."""
+    await _get_family_or_404(family_id, db)
+    member = (
+        await db.execute(
+            select(FontFamilyMember).where(
+                FontFamilyMember.font_id == font_id,
+                FontFamilyMember.family_id == family_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if member is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Cette font n'appartient pas à cette famille.",
+        )
+    font = await db.get(Font, font_id)
+    assert font is not None  # FK
+    value = (body.style_name or "").strip() or None
+    if value is not None and value == (font.subfamily_name or "").strip():
+        value = None
+    font.style_name_override = value
+    font.updated_at = datetime.now(timezone.utc)
+    await db.commit()
+    await _broadcast_changed()
+    return await get_family(family_id, db, principal)

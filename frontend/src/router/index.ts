@@ -3,7 +3,7 @@ import { useAuthStore } from "@/stores/auth";
 
 declare module "vue-router" {
   interface RouteMeta {
-    /** Page réservée aux administrateurs (corbeille, doublons). */
+    /** Page réservée aux administrateurs (corbeille, doublons, familles). */
     adminOnly?: boolean;
   }
 }
@@ -26,6 +26,12 @@ const router = createRouter({
       path: "/duplicates",
       name: "duplicates",
       component: () => import("@/pages/DuplicatesPage.vue"),
+      meta: { adminOnly: true },
+    },
+    {
+      path: "/families",
+      name: "families",
+      component: () => import("@/pages/FamiliesPage.vue"),
       meta: { adminOnly: true },
     },
     {

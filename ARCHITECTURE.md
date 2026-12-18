@@ -173,6 +173,7 @@ Each record = a unique physical font file, identified by its SHA-256 hash.
 | `file_format` | VARCHAR(10) | `ttf`, `otf`, `woff`, `woff2`, `ttc` |
 | `family_name` | VARCHAR(500) | nameID 16 or fallback nameID 1 |
 | `subfamily_name` | VARCHAR(200) | nameID 17 or fallback nameID 2 (Regular, Bold...) |
+| `style_name_override` | VARCHAR(200), nullable | Style name chosen in Manage › Families (server-side only; the file keeps `subfamily_name`) |
 | `full_name` | VARCHAR(500) | nameID 4 |
 | `postscript_name` | VARCHAR(500) | nameID 6 |
 | `version` | VARCHAR(100) | nameID 5 |
@@ -294,6 +295,8 @@ Grouping into families is implemented. Two real tables (cf.
 
 - `font_families` (id, name, slug, designer, manufacturer, classification, description, style_count, is_auto_grouped)
 - `font_family_members` (font_id PK → fonts, family_id → font_families, sort_order)
+- `font_family_aliases` (slug PK, family_id → font_families ON DELETE CASCADE): names absorbed by a manual family
+- `family_suggestion_dismissals` (key PK = sorted slugs joined by « + »)
 
 > The **organization** tables (categories, collections, tags) and **duplicate**
 > tables mentioned in the [`ROADMAP.md`](ROADMAP.md) are **not** created to date.
@@ -333,14 +336,36 @@ Grouping into families is implemented. Two real tables (cf.
    `font_family_members`). `.ttc` files only import their first sub-font
    (cf. Phase A3), so there is no multi-sub-font case to arbitrate.
 
-6. **100% automatic grouping for the MVP.** `group_font` runs on each
+6. **Automatic grouping, manual curation on top.** `group_font` runs on each
    import/sync; `regroup_all` (endpoint `POST /api/font-families/regroup`) is a
-   maintenance rebuild, **destructive on auto-grouped families** (and
-   safe since there is no manual editing to preserve). **Manual family
-   editing** (merge, member move, creation/rename) is
-   **deferred beyond the MVP**: the endpoints exist on the backend side but are not
-   exposed in the UI, and as long as they are not, `group_font` prevails (no
-   notion of « pinned » placement to manage).
+   maintenance rebuild, **destructive on auto-grouped families only**. The admin
+   curates families in **Manage › Families** (`FamiliesPage.vue`): merge,
+   rename, move or split off a style, rename a style. Any such edit makes the
+   family **manual** (`is_auto_grouped=False`), and a manual family is never
+   undone automatically:
+   - `regroup_all` keeps manual families and their members;
+   - `group_font` never moves a font out of a manual family (trash restore,
+     re-import);
+   - `font_family_aliases` (slug → family) records the names a manual family
+     absorbed (merged families, former names). `group_font` and `regroup_all`
+     look a slug up there before creating a family, so a new weight of
+     « Inter Variable », merged into « Inter », joins « Inter » directly;
+   - `POST /{id}/reset` (« Back to automatic ») drops the family, its aliases
+     and memberships, and regroups its fonts by their own names. Deleting a
+     family does the same: no font is ever left without a family.
+
+   Everything is **server-side**: font files are never rewritten (their
+   fingerprint would change and sync would see new fonts). A style rename is
+   stored in `fonts.style_name_override`; `subfamily_name` keeps the file's
+   value and the UI prefers the override.
+
+   **Suggestions** (`services/family_suggestions.py`, `GET /suggestions`) group
+   families sharing a *base* name and the same manufacturer, the base being
+   the name without a variable suffix (« Variable », « VF », « Var ») or
+   trailing weight/slope words (« Bold », « Light Italic »). Width and design
+   words (« Condensed », « Mono ») are never stripped (rule 4). Nothing is
+   applied without a click; dismissed suggestions are kept in
+   `family_suggestion_dismissals`.
 
 7. **Deterministic family metadata.** A family's `designer` / `manufacturer` /
    `classification` are derived from its most « Regular » member (weight
@@ -757,13 +782,19 @@ are **implemented** (`/api/font-families` prefix, not `/api/families`):
 | `POST` | `/api/font-families` | Create |
 | `PATCH` | `/api/font-families/{id}` | Rename / edit |
 | `DELETE` | `/api/font-families/{id}` | Delete |
-| `POST` | `/api/font-families/merge` | Merge |
-| `POST` | `/api/font-families/regroup` | Maintenance rebuild (auto-grouping) |
-| `POST` / `DELETE` | `/api/font-families/{id}/fonts[/{font_id}]` | Add / remove a member |
+| `POST` | `/api/font-families/merge` | Merge (optional new `name`); the survivor becomes manual and keeps the absorbed names |
+| `GET` | `/api/font-families/suggestions` | Grouping suggestions (variable + statics, weight in the name) |
+| `POST` | `/api/font-families/suggestions/dismiss` | Dismiss a suggestion |
+| `POST` | `/api/font-families/regroup` | Maintenance rebuild (auto-grouping; manual families kept) |
+| `POST` | `/api/font-families/{id}/reset` | Back to automatic grouping |
+| `POST` | `/api/font-families/{id}/fonts` | Move fonts into this family (becomes manual) |
+| `POST` | `/api/font-families/{id}/fonts/{font_id}/extract` | Split a style off into a new manual family |
+| `PUT` | `/api/font-families/{id}/fonts/{font_id}/style-name` | Server-side style name (`null` = file's name) |
 | `PUT` / `DELETE` | `/api/font-families/{id}/like` | Like / unlike for the current account (list filter: `?liked=true`, count: `liked` in `/counts`) |
 
-> Auto-grouping runs on each import/sync (`family_grouper`). The manual editing
-> routes exist but are not (yet) exposed in the UI (cf. §4.2).
+> Auto-grouping runs on each import/sync (`family_grouper`). Every family
+> write route requires the **admin** role (shared library); reading stays open
+> to every account. Manual curation is exposed in Manage › Families (cf. §4.2).
 
 ### 5.2 Non-implemented endpoints (long-term vision)
 

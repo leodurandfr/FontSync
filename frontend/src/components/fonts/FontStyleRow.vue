@@ -61,6 +61,7 @@ const WEIGHT_LABELS: Record<number, string> = {
 
 const styleName = computed(() => {
   const m = props.member;
+  if (m.styleNameOverride) return m.styleNameOverride;
   if (m.subfamilyName) return m.subfamilyName;
   const weight = m.weightClass
     ? (WEIGHT_LABELS[m.weightClass] ?? String(m.weightClass))

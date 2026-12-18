@@ -4,6 +4,7 @@ import { RouterLink, useRoute, useRouter } from "vue-router";
 import { useI18n } from "vue-i18n";
 import {
   Copy,
+  Layers,
   PanelLeftClose,
   Settings,
   Trash2,
@@ -63,6 +64,7 @@ function showFonts() {
 const auth = useAuthStore();
 const onTrash = computed(() => route.path.startsWith("/trash"));
 const onDuplicates = computed(() => route.path.startsWith("/duplicates"));
+const onFamilies = computed(() => route.path.startsWith("/families"));
 
 function selectAll() {
   filtersStore.classification = undefined;
@@ -254,6 +256,20 @@ function startResize(e: PointerEvent) {
             <Copy class="size-3.5" :stroke-width="1.5" />
             <span class="truncate text-[12px]">{{
               t("sidebar.duplicates")
+            }}</span>
+          </RouterLink>
+          <RouterLink
+            :to="onFamilies ? { name: 'fonts' } : { name: 'families' }"
+            class="mb-0.5 flex w-full items-center gap-2 rounded-md px-2 py-1.5 transition-colors"
+            :class="
+              onFamilies
+                ? 'bg-accent font-medium text-accent-foreground'
+                : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground'
+            "
+          >
+            <Layers class="size-3.5" :stroke-width="1.5" />
+            <span class="truncate text-[12px]">{{
+              t("sidebar.families")
             }}</span>
           </RouterLink>
           <RouterLink

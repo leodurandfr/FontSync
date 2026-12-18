@@ -14,7 +14,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.models.font import Font
-from backend.models.font_family import FontFamily, FontFamilyMember
+from backend.models.font_family import FontFamily, FontFamilyAlias, FontFamilyMember
 
 logger = logging.getLogger(__name__)
 
@@ -99,18 +99,41 @@ def compute_sort_order(weight_class: int | None, is_italic: bool) -> int:
     return base * 2 + (1 if is_italic else 0)
 
 
-async def ensure_unique_slug(db: AsyncSession, base_slug: str) -> str:
-    """S'assure que le slug est unique, ajoute un suffixe numérique si nécessaire."""
+async def ensure_unique_slug(
+    db: AsyncSession, base_slug: str, *, owner_id: object | None = None
+) -> str:
+    """S'assure que le slug est unique, ajoute un suffixe numérique si nécessaire.
+
+    Un slug déjà pris comme alias par une **autre** famille est aussi écarté :
+    sinon une police de ce nom aurait deux destinations. Un alias de
+    ``owner_id`` (la famille qu'on renomme) reste utilisable.
+    """
     slug = base_slug
     counter = 2
     while True:
         exists = await db.execute(
             select(FontFamily.id).where(FontFamily.slug == slug).limit(1)
         )
-        if exists.scalar_one_or_none() is None:
+        alias = await db.get(FontFamilyAlias, slug)
+        if exists.scalar_one_or_none() is None and (
+            alias is None or alias.family_id == owner_id
+        ):
             return slug
         slug = f"{base_slug}-{counter}"
         counter += 1
+
+
+async def find_family_for_slug(db: AsyncSession, slug: str) -> FontFamily | None:
+    """Famille qui accueille les polices de ce nom : celle qui porte le slug,
+    sinon la famille manuelle qui l'a absorbé (fusion, renommage)."""
+    result = await db.execute(select(FontFamily).where(FontFamily.slug == slug))
+    family = result.scalar_one_or_none()
+    if family is not None:
+        return family
+    alias = await db.get(FontFamilyAlias, slug)
+    if alias is None:
+        return None
+    return await db.get(FontFamily, alias.family_id)
 
 
 async def group_font(font: Font, db: AsyncSession) -> FontFamily:
@@ -129,13 +152,28 @@ async def group_font(font: Font, db: AsyncSession) -> FontFamily:
     Returns:
         La FontFamily à laquelle la font a été rattachée.
     """
+    # Une police rangée à la main (famille manuelle) y reste : un réveil de
+    # corbeille ou un ré-import ne défait pas un choix de l'admin.
+    existing = await db.execute(
+        select(FontFamilyMember, FontFamily)
+        .join(FontFamily, FontFamily.id == FontFamilyMember.family_id)
+        .where(FontFamilyMember.font_id == font.id)
+    )
+    row = existing.first()
+    if row is not None and not row[1].is_auto_grouped:
+        member, manual = row
+        member.sort_order = compute_sort_order(font.weight_class, font.is_italic)
+        await db.flush()
+        await _refresh_family_metadata(db, manual)
+        return manual
+
     display_name = resolve_family_name(font)
     slug = slugify(display_name)
 
     # Une famille = un slug. On réutilise toute famille (auto ou manuelle)
-    # portant déjà ce slug au lieu d'en créer une variante « -2 ».
-    result = await db.execute(select(FontFamily).where(FontFamily.slug == slug))
-    family = result.scalar_one_or_none()
+    # portant déjà ce slug — ou l'ayant absorbé — au lieu d'en créer une
+    # variante « -2 ».
+    family = await find_family_for_slug(db, slug)
 
     if family is None:
         family = FontFamily(
@@ -191,7 +229,8 @@ async def regroup_all(db: AsyncSession) -> dict[str, int]:
 
     Supprime toutes les familles auto-groupées et les recrée à partir
     des fonts en base. Les familles manuelles (is_auto_grouped=False)
-    sont préservées.
+    sont préservées, avec leurs membres, et accueillent les polices des noms
+    qu'elles ont absorbés (``font_family_aliases``).
 
     Returns:
         Dict avec les statistiques : families_created, fonts_grouped, fonts_skipped.
@@ -220,12 +259,20 @@ async def regroup_all(db: AsyncSession) -> dict[str, int]:
     # Cache des familles de cette exécution, indexées par slug (= identité).
     family_cache: dict[str, FontFamily] = {}
 
+    # Préchargés en une requête chacun (au lieu d'un SELECT par police, B-23) :
+    # les polices déjà rangées dans une famille manuelle, et les familles
+    # manuelles par slug et par alias.
+    placed = set((await db.execute(select(FontFamilyMember.font_id))).scalars().all())
+    manual = (await db.execute(select(FontFamily))).scalars().all()
+    by_id = {f.id: f for f in manual}
+    family_cache.update({f.slug: f for f in manual})
+    for alias in (await db.execute(select(FontFamilyAlias))).scalars().all():
+        target = by_id.get(alias.family_id)
+        if target is not None:
+            family_cache.setdefault(alias.slug, target)
+
     for font in fonts:
-        # Vérifier si la font est déjà dans une famille manuelle
-        existing = await db.execute(
-            select(FontFamilyMember).where(FontFamilyMember.font_id == font.id)
-        )
-        if existing.scalar_one_or_none() is not None:
+        if font.id in placed:
             fonts_skipped += 1
             continue
 
@@ -237,22 +284,18 @@ async def regroup_all(db: AsyncSession) -> dict[str, int]:
 
         family = family_cache.get(slug)
         if family is None:
-            # Peut déjà exister si une famille manuelle porte ce slug.
-            found = await db.execute(select(FontFamily).where(FontFamily.slug == slug))
-            family = found.scalar_one_or_none()
-            if family is None:
-                family = FontFamily(
-                    name=display_name,
-                    slug=slug,
-                    designer=font.designer,
-                    manufacturer=font.manufacturer,
-                    classification=font.classification,
-                    is_auto_grouped=True,
-                    style_count=0,
-                )
-                db.add(family)
-                await db.flush()
-                families_created += 1
+            family = FontFamily(
+                name=display_name,
+                slug=slug,
+                designer=font.designer,
+                manufacturer=font.manufacturer,
+                classification=font.classification,
+                is_auto_grouped=True,
+                style_count=0,
+            )
+            db.add(family)
+            await db.flush()
+            families_created += 1
             family_cache[slug] = family
 
         member = FontFamilyMember(
@@ -267,7 +310,7 @@ async def regroup_all(db: AsyncSession) -> dict[str, int]:
     await db.flush()
 
     # Métadonnées de famille déterministes (membre le plus Regular).
-    for family in family_cache.values():
+    for family in {f.id: f for f in family_cache.values()}.values():
         await _refresh_family_metadata(db, family)
 
     logger.info(
@@ -285,3 +328,7 @@ async def regroup_all(db: AsyncSession) -> dict[str, int]:
         "fonts_skipped": fonts_skipped,
         "fonts_orphaned": fonts_orphaned,
     }
+
+
+# Nom public pour les routes de regroupement manuel.
+refresh_family_metadata = _refresh_family_metadata

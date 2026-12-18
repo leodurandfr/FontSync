@@ -60,6 +60,12 @@ class Font(UUIDPrimaryKey, Base):
     is_variable: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     variable_axes: Mapped[dict | None] = mapped_column(JSON)
 
+    # Nom de style affiché, choisi dans « Manage › Familles ». Surcharge côté
+    # serveur seulement : le fichier n'est jamais réécrit (son empreinte
+    # changerait et la synchronisation y verrait une nouvelle police), et
+    # `subfamily_name` garde la valeur lue dans le fichier.
+    style_name_override: Mapped[str | None] = mapped_column(String(200))
+
     # Source
     source: Mapped[str] = mapped_column(String(50), nullable=False)
     source_device_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(), nullable=True)

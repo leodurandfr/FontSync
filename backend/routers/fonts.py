@@ -58,6 +58,7 @@ from backend.services.duplicate_faces import (
     find_duplicate_faces,
     resolve_duplicate_faces,
 )
+from backend.services.family_grouper import group_font
 from backend.services.font_importer import FontImportError, import_font
 from backend.services.storage import StorageBackend, get_storage_backend
 from backend.services.trash import purge_font
@@ -989,6 +990,11 @@ async def restore_font(
     # re-quarantiner la police au premier sync suivant chez un appareil qui l'a
     # désinstallée entre-temps — une boucle qu'aucune restauration ne casse.
     await db.execute(delete(DeviceFont).where(DeviceFont.font_id == font.id))
+    await db.commit()
+    # Une police mise en corbeille avant un `/regroup` a perdu sa famille : sans
+    # ce rangement, restaurée, elle resterait invisible (B-23). Une police
+    # rangée à la main garde sa place (cf. `group_font`).
+    await group_font(font, db)
     await db.commit()
     await db.refresh(font)
     response = FontResponse.model_validate(font)

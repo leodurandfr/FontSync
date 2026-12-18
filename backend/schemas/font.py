@@ -34,6 +34,9 @@ class FontResponse(CamelModel):
     # Métadonnées name table
     family_name: str | None = None
     subfamily_name: str | None = None
+    # Nom de style choisi dans « Manage › Familles » ; le fichier garde
+    # `subfamily_name`. L'affichage préfère celui-ci quand il existe.
+    style_name_override: str | None = None
     full_name: str | None = None
     postscript_name: str | None = None
     version: str | None = None

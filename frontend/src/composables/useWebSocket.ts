@@ -85,6 +85,7 @@ export function dispatch(message: WsMessage) {
       break;
     case "family.merged":
     case "families.regrouped":
+    case "families.changed":
       if (familiesStore.initialized) {
         const filtersStore = useFamilyFiltersStore();
         familiesStore.fetchFamilies(filtersStore.toFilters());
