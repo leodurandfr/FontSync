@@ -15,6 +15,7 @@ import type { SystemInfo } from "@/types/api";
 
 const HEALTH_POLL_MS = 2000;
 const HEALTH_TIMEOUT_MS = 180_000;
+const GATEWAY_STATUSES = new Set([502, 503, 504]);
 
 export type UpdateState =
   "idle" | "requesting" | "restarting" | "done" | "error";
@@ -67,6 +68,14 @@ export function useServerUpdate() {
       const res = await apiFetch("/api/system/update", { method: "POST" });
       if (!res.ok) {
         const body = await res.json().catch(() => null);
+        // Derrière un proxy (tunnel Cloudflare, sidecar), la coupure due au
+        // remplacement du conteneur n'arrive pas en erreur réseau mais en
+        // 502/503/504 produit par le proxy lui-même : sans le `detail` JSON
+        // de FontSync, c'est le redémarrage attendu, pas un échec. Une vraie
+        // erreur du serveur (Watchtower qui refuse…) porte toujours `detail`.
+        if (GATEWAY_STATUSES.has(res.status) && !body?.detail) {
+          throw new TypeError(`gateway ${res.status}`);
+        }
         throw new Error(body?.detail ?? `HTTP ${res.status}`);
       }
     } catch (e) {
