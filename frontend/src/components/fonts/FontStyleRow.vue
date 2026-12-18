@@ -1,12 +1,6 @@
 <script setup lang="ts">
 import { ref, computed } from "vue";
-import { useI18n } from "vue-i18n";
-import { Download } from "lucide-vue-next";
-import { Button } from "@/components/ui/button";
-import { downloadFromApi } from "@/lib/download";
-import DeviceInstallSheet from "./DeviceInstallSheet.vue";
 import EditablePreview from "./EditablePreview.vue";
-import DetailsButton from "./DetailsButton.vue";
 import type { FamilyMember } from "@/types/api";
 import type { Typo } from "./types";
 
@@ -29,20 +23,7 @@ const props = withDefaults(
   { slideIn: true, instant: false },
 );
 
-const { t } = useI18n();
-
 const wordRef = ref<InstanceType<typeof EditablePreview> | null>(null);
-
-async function handleDownload() {
-  try {
-    await downloadFromApi(
-      `/api/fonts/${props.member.fontId}/file`,
-      props.member.originalFilename,
-    );
-  } catch {
-    // Échec réseau / 401 (la saisie du token reprend la main).
-  }
-}
 
 // Expose l'élément du mot pour que le parent aligne le crossfade dessus.
 defineExpose({ getWordEl: () => wordRef.value?.getEl() ?? null });
@@ -98,29 +79,14 @@ const previewStyle = computed(() => ({
           : 'translate-y-[calc(var(--word-shift)_*_-1)]',
       ]"
     >
-      <div class="mb-1 flex items-center gap-3">
+      <!-- Pas d'actions par graisse : télécharger, installer, aimer et ouvrir
+           les détails se font au niveau de la famille (bandeau). h-7 garde la
+           hauteur qu'avaient les boutons, pour que l'alignement de la 1re
+           graisse sur l'aperçu famille (word-shift) ne change pas. -->
+      <div class="mb-1 flex h-7 items-center gap-3">
         <span class="text-[11px] font-medium text-muted-foreground">{{
           styleName
         }}</span>
-        <div class="flex-1" />
-        <div
-          class="flex items-center gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover/style:opacity-100"
-        >
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            class="size-7 text-muted-foreground hover:text-foreground"
-            :aria-label="t('common.download')"
-            @click="handleDownload"
-          >
-            <Download class="size-3.5" :stroke-width="1.5" />
-          </Button>
-          <DeviceInstallSheet
-            :font-ids="[member.fontId]"
-            trigger-variant="icon"
-          />
-          <DetailsButton :font-id="member.fontId" />
-        </div>
       </div>
       <EditablePreview
         ref="wordRef"
