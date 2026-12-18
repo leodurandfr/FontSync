@@ -376,19 +376,22 @@ onBeforeUnmount(() => {
           <button
             v-if="isMultiStyle"
             type="button"
-            class="group/toggle flex flex-shrink-0 items-baseline gap-2 whitespace-nowrap"
+            class="group/toggle relative flex flex-shrink-0 items-baseline gap-2 whitespace-nowrap"
             @click="toggle"
             @pointerenter="onPointerEnter"
             @pointerleave="onPointerLeave"
           >
+            <!-- Caret dans la marge, hors flux : les noms des familles et des
+                 polices seules restent alignés à gauche. Visible au survol de
+                 la carte (toujours sur écran tactile, sans survol). -->
             <ChevronUp
               v-if="open"
-              class="size-3 flex-shrink-0 self-center text-foreground transition-colors"
+              class="absolute -left-4 top-1/2 size-3 -translate-y-1/2 text-foreground transition-opacity sm:-left-5 sm:opacity-0 sm:group-hover:opacity-100"
               :stroke-width="2"
             />
             <ChevronDown
               v-else
-              class="size-3 flex-shrink-0 self-center text-muted-foreground transition-colors group-hover/toggle:text-foreground"
+              class="absolute -left-4 top-1/2 size-3 -translate-y-1/2 text-muted-foreground transition-[opacity,color] group-hover/toggle:text-foreground sm:-left-5 sm:opacity-0 sm:group-hover:opacity-100"
               :stroke-width="2"
             />
             <!-- Le nom porte la couleur de marque ; au survol, c'est le nombre
@@ -404,7 +407,7 @@ onBeforeUnmount(() => {
           </button>
           <span
             v-else
-            class="flex-shrink-0 whitespace-nowrap text-[12px] font-medium"
+            class="flex-shrink-0 whitespace-nowrap text-[12px] font-medium text-brand"
           >
             {{ family.name }}
           </span>
