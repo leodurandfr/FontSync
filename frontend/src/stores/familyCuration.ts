@@ -52,8 +52,12 @@ export const useFamilyCurationStore = defineStore("familyCuration", () => {
     return (await res.json()) as T;
   }
 
-  async function fetchSuggestions() {
-    loadingSuggestions.value = true;
+  /**
+   * `silent` : rechargement après une action, sans squelettes — la page ne
+   * clignote pas, les éléments changés se mettent à jour sur place.
+   */
+  async function fetchSuggestions({ silent = false } = {}) {
+    if (!silent) loadingSuggestions.value = true;
     try {
       const data = await request<{ items: FamilySuggestion[] }>(
         "/api/font-families/suggestions",
@@ -68,10 +72,10 @@ export const useFamilyCurationStore = defineStore("familyCuration", () => {
 
   let listAbort: AbortController | null = null;
 
-  async function fetchFamilies() {
+  async function fetchFamilies({ silent = false } = {}) {
     listAbort?.abort();
     listAbort = new AbortController();
-    loadingFamilies.value = true;
+    if (!silent) loadingFamilies.value = true;
     try {
       const params = new URLSearchParams({ per_page: "100", sort: "name" });
       if (search.value.trim()) params.set("search", search.value.trim());
@@ -116,29 +120,47 @@ export const useFamilyCurationStore = defineStore("familyCuration", () => {
     selected.value = new Map();
   }
 
-  /** Recharge ce que la page montre après une modification. */
-  async function refresh() {
-    const open = Object.keys(details.value);
-    details.value = {};
+  /**
+   * Recharge en silence ce que la page montre après une modification : pas de
+   * squelettes, les familles dépliées restent affichées jusqu'à leur mise à jour.
+   * `suggestions: false` quand l'action n'a touché que les cartes qu'on vient de
+   * retirer localement.
+   */
+  async function refresh({ suggestions: withSuggestions = true } = {}) {
     // Compteurs de la barre latérale : une fusion change le nombre de familles
     // sans que la liste principale soit forcément chargée (page ouverte en direct).
     await Promise.all([
-      fetchSuggestions(),
-      fetchFamilies(),
+      withSuggestions ? fetchSuggestions({ silent: true }) : undefined,
+      fetchFamilies({ silent: true }),
       useFamiliesStore().fetchCounts(),
     ]);
     const alive = new Set(families.value.map((f) => f.id));
+    const open = Object.keys(details.value);
+    const next = { ...details.value };
+    for (const id of open) if (!alive.has(id)) delete next[id];
+    details.value = next;
     await Promise.all(
       open.filter((id) => alive.has(id)).map((id) => fetchDetail(id)),
     );
   }
 
-  async function run<T>(action: () => Promise<T>): Promise<T> {
+  /** Retire les cartes de suggestion qui touchent l'une de ces familles. */
+  function dropSuggestions(familyIds: Iterable<string>) {
+    const gone = new Set(familyIds);
+    suggestions.value = suggestions.value.filter(
+      (s) => !s.families.some((f) => gone.has(f.id)),
+    );
+  }
+
+  async function run<T>(
+    action: () => Promise<T>,
+    options: { suggestions?: boolean } = {},
+  ): Promise<T> {
     busy.value = true;
     error.value = null;
     try {
       const result = await action();
-      await refresh();
+      await refresh(options);
       return result;
     } catch (e) {
       error.value = e instanceof Error ? e.message : String(e);
@@ -163,21 +185,45 @@ export const useFamilyCurationStore = defineStore("familyCuration", () => {
     });
   }
 
+  /**
+   * Fusion d'une suggestion : sa carte disparaît (et celles qui touchaient les
+   * mêmes familles), sans recharger les autres suggestions.
+   */
   function applySuggestion(s: FamilySuggestion): Promise<MergeResult> {
-    return merge(
-      s.families.map((f) => f.id),
-      s.targetFamilyId,
-      s.targetName,
+    const familyIds = s.families.map((f) => f.id);
+    return run(
+      async () => {
+        const result = await request<MergeResult>("/api/font-families/merge", {
+          method: "POST",
+          body: JSON.stringify({
+            familyIds,
+            targetFamilyId: s.targetFamilyId,
+            name: s.targetName,
+          }),
+        });
+        dropSuggestions(familyIds);
+        return result;
+      },
+      { suggestions: false },
     );
   }
 
-  function dismissSuggestion(key: string): Promise<void> {
-    return run(() =>
-      request<void>("/api/font-families/suggestions/dismiss", {
+  /** Écarte une suggestion : sa carte disparaît, rien d'autre ne bouge. */
+  async function dismissSuggestion(key: string): Promise<void> {
+    busy.value = true;
+    error.value = null;
+    try {
+      await request<void>("/api/font-families/suggestions/dismiss", {
         method: "POST",
         body: JSON.stringify({ key }),
-      }),
-    );
+      });
+      suggestions.value = suggestions.value.filter((s) => s.key !== key);
+    } catch (e) {
+      error.value = e instanceof Error ? e.message : String(e);
+      throw e;
+    } finally {
+      busy.value = false;
+    }
   }
 
   function rename(familyId: string, name: string): Promise<FontFamily> {

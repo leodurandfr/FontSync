@@ -144,10 +144,14 @@ describe("FamiliesPage", () => {
       targetFamilyId: "a",
       name: DIATYPE,
     });
-    // La page se recharge après la fusion.
+    // Seule la carte disparaît : les suggestions ne sont pas rechargées, la
+    // liste des familles l'est en silence (sans squelettes).
+    expect(root.querySelector('[data-testid="suggestion"]')).toBeNull();
+    expect(calls.filter((c) => c.url.includes("/suggestions")).length).toBe(1);
     expect(
-      calls.filter((c) => c.url.includes("/suggestions")).length,
-    ).toBeGreaterThan(1);
+      calls.filter((c) => c.url.startsWith("/api/font-families?")).length,
+    ).toBe(2);
+    expect(root.querySelectorAll('[data-testid="family-row"]')).toHaveLength(2);
   });
 
   it("ignorer une suggestion l'écarte côté serveur", async () => {
@@ -157,6 +161,9 @@ describe("FamiliesPage", () => {
     await flush();
     const dismiss = calls.find((c) => c.url.endsWith("/suggestions/dismiss"));
     expect(dismiss?.body).toEqual({ key: "a+b" });
+    expect(root.querySelector('[data-testid="suggestion"]')).toBeNull();
+    // Rien d'autre n'est rechargé.
+    expect(calls.filter((c) => c.method === "GET")).toHaveLength(2);
   });
 
   it("sélection manuelle : garde par défaut la famille la plus fournie", async () => {
