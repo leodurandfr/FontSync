@@ -181,7 +181,7 @@ function toggle() {
 // ── Cycle de vie des fontes des graisses ──────────────────────────────────
 // On précharge les fontes quand la famille est « active » (survolée ou ouverte)
 // et on les libère quand elle redevient inactive → pas d'accumulation mémoire.
-// (Les lignes repliées sont clippées par overflow-hidden, donc invisibles pour
+// (Les lignes repliées sont clippées par overflow-clip, donc invisibles pour
 // l'IntersectionObserver : on charge/décharge directement, avec compteur de refs
 // côté composable.)
 let hovering = false;
@@ -305,7 +305,9 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <li ref="rootRef" class="group overflow-hidden">
+  <!-- overflow-clip et non overflow-hidden : hidden ferait du <li> un conteneur
+       de défilement, et l'en-tête sticky ne collerait plus à la liste. -->
+  <li ref="rootRef" class="group overflow-clip">
     <!-- ── List layout ──────────────────────────────────────── -->
     <component
       :is="family.previewFont?.id ? RouterLink : 'div'"
@@ -369,8 +371,19 @@ onBeforeUnmount(() => {
       :class="open ? 'pb-0' : 'pb-4'"
       :style="{ '--word-shift': `${wordShift}px` }"
     >
-      <!-- En-tête : nom · styles · auteur (toujours visible). -->
-      <div class="px-4 pt-7 sm:px-8">
+      <!--
+        En-tête : nom · styles · auteur (toujours visible). Famille ouverte, il
+        colle en haut de la liste tant qu'on parcourt ses graisses, et repart
+        avec la dernière. L'espace au-dessus est un bloc à part (h-5) pour que
+        le bandeau collé reste fin : h-5 + pt-2 = l'ancien pt-7. pb-2 donne de
+        l'air sous le bandeau collé et -mb-2 le reprend : la mise en page fermée
+        ne bouge pas.
+      -->
+      <div class="h-5" aria-hidden="true" />
+      <div
+        class="-mb-2 px-4 pb-2 pt-2 sm:px-8"
+        :class="open ? 'sticky top-0 z-10 bg-background' : ''"
+      >
         <!-- Ligne de base commune : nom, styles et auteur au même corps (12px). -->
         <div class="flex items-baseline gap-3">
           <button
