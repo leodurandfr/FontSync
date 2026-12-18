@@ -57,7 +57,6 @@ const fr: typeof en = {
     specimen: "Specimen",
     list: "Liste",
     typography: "Taille, interligne, interlettrage",
-    familyCount: "{n} famille | {n} familles",
   },
   fonts: {
     noFontsFound: "Aucune police trouvée",

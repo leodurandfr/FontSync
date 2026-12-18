@@ -12,7 +12,6 @@ import {
 } from "lucide-vue-next";
 import { useI18n } from "vue-i18n";
 import { useLayoutStore } from "@/stores/layout";
-import { useFamiliesStore } from "@/stores/families";
 import { showWindowControls } from "@/composables/useWindowControls";
 import WindowControls from "@/components/layout/WindowControls.vue";
 import { TypoInput } from "@/components/ui/typo-input";
@@ -26,7 +25,6 @@ export type { FontLayout };
 
 const { t } = useI18n();
 const layoutStore = useLayoutStore();
-const familiesStore = useFamiliesStore();
 
 const fontSize = defineModel<number>("fontSize", { required: true });
 const lineHeight = defineModel<number>("lineHeight", { required: true });
@@ -57,10 +55,12 @@ const layoutOptions = computed<SegmentedOption<FontLayout>[]>(() => [
 
 <template>
   <!--
-    Desktop : une seule rangée [toggle | typo | layout | search]. Le texte
-    d'aperçu n'est plus saisi ici : il s'édite en place dans chaque preview
-    (voir `EditablePreview.vue`). Mobile (max-sm) : les réglages typo fins sont
-    repliés derrière des icônes : [toggle | compteur | 🔍 ⚙ | layout], et la
+    Desktop : une seule rangée [toggle | recherche | typo | layout] : la
+    recherche à gauche, les réglages typo au centre, le choix spécimen/liste à
+    droite (recherche et layout ont la même largeur flexible, ce qui centre la
+    typo). Le texte d'aperçu n'est plus saisi ici : il s'édite en place dans
+    chaque preview (voir `EditablePreview.vue`). Mobile (max-sm) : les réglages
+    typo fins sont repliés derrière des icônes : [toggle | 🔍 ⚙ | layout], et la
     rangée choisie (recherche ou typo) se déplie en dessous.
   -->
   <div
@@ -120,7 +120,7 @@ const layoutOptions = computed<SegmentedOption<FontLayout>[]>(() => [
       </div>
     </Transition>
 
-    <!-- 2 — Réglages typo (desktop uniquement) — début du groupe centré -->
+    <!-- 2 — Réglages typo (desktop uniquement) — au centre -->
     <!--
       En layout « list », la liste n'affiche que les noms : interligne et
       interlettrage n'ont aucun effet → grisés et non éditables. La taille reste
@@ -158,9 +158,10 @@ const layoutOptions = computed<SegmentedOption<FontLayout>[]>(() => [
       />
     </div>
 
-    <!-- Mobile : icônes qui déplient recherche et réglages typo. -->
+    <!-- Mobile : icônes qui déplient recherche et réglages typo, poussées à
+         droite (flex-1 justify-end) contre le choix de layout. -->
     <div
-      class="order-3 flex h-12 flex-shrink-0 items-center gap-1 px-2 sm:hidden"
+      class="order-3 flex h-12 flex-1 items-center justify-end gap-1 px-2 sm:hidden"
     >
       <button
         type="button"
@@ -192,9 +193,10 @@ const layoutOptions = computed<SegmentedOption<FontLayout>[]>(() => [
       </button>
     </div>
 
-    <!-- 3 — Layout switch (fin du groupe centré) -->
+    <!-- 3 — Layout switch (ancré à droite ; même largeur flexible que la
+         recherche, pour que la typo reste centrée) -->
     <div
-      class="order-4 flex h-12 flex-shrink-0 items-center border-l border-separator px-3 sm:order-4 sm:h-full sm:border-l-0 sm:px-6"
+      class="order-4 flex h-12 flex-shrink-0 items-center border-l border-separator px-3 sm:order-4 sm:h-full sm:min-w-0 sm:flex-1 sm:basis-0 sm:justify-end sm:border-l-0 sm:px-6"
     >
       <SegmentedControl v-model="layout" :options="layoutOptions" />
     </div>
@@ -215,18 +217,6 @@ const layoutOptions = computed<SegmentedOption<FontLayout>[]>(() => [
         :placeholder="t('toolbar.search')"
         class="w-full bg-transparent text-[13px] text-foreground outline-none placeholder:text-foreground-subtle"
       />
-    </div>
-
-    <!-- 4 — Compteur de familles (à gauche sur mobile, ancré à droite sur desktop) -->
-    <div
-      v-if="familiesStore.initialized"
-      class="order-2 flex h-12 min-w-0 flex-1 items-center whitespace-nowrap px-4 text-[12px] tabular-nums text-muted-foreground sm:order-5 sm:h-full sm:basis-0 sm:justify-end sm:px-6"
-    >
-      {{
-        t("toolbar.familyCount", familiesStore.total, {
-          named: { n: familiesStore.total },
-        })
-      }}
     </div>
   </div>
 </template>

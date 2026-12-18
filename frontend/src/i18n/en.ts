@@ -55,7 +55,6 @@ export default {
     specimen: "Specimen",
     list: "List",
     typography: "Size, line height, spacing",
-    familyCount: "{n} family | {n} families",
   },
   fonts: {
     noFontsFound: "No fonts found",
