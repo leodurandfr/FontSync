@@ -386,12 +386,12 @@ onBeforeUnmount(() => {
                  la carte (toujours sur écran tactile, sans survol). -->
             <ChevronUp
               v-if="open"
-              class="absolute -left-4 top-1/2 size-3 -translate-y-1/2 text-foreground transition-opacity sm:-left-5 sm:opacity-0 sm:group-hover:opacity-100"
+              class="absolute -left-4 top-1/2 size-3 -translate-y-1/2 text-foreground transition-[opacity,color] group-hover/toggle:text-brand sm:-left-5 sm:opacity-0 sm:group-hover:opacity-100"
               :stroke-width="2"
             />
             <ChevronDown
               v-else
-              class="absolute -left-4 top-1/2 size-3 -translate-y-1/2 text-muted-foreground transition-[opacity,color] group-hover/toggle:text-foreground sm:-left-5 sm:opacity-0 sm:group-hover:opacity-100"
+              class="absolute -left-4 top-1/2 size-3 -translate-y-1/2 text-muted-foreground transition-[opacity,color] group-hover/toggle:text-brand sm:-left-5 sm:opacity-0 sm:group-hover:opacity-100"
               :stroke-width="2"
             />
             <!-- Le nom porte la couleur de marque ; au survol, c'est le nombre
