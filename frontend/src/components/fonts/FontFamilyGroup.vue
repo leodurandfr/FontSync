@@ -383,22 +383,24 @@ onBeforeUnmount(() => {
           >
             <ChevronUp
               v-if="open"
-              class="size-3 flex-shrink-0 self-center text-foreground transition-colors group-hover/toggle:text-brand"
+              class="size-3 flex-shrink-0 self-center text-foreground transition-colors"
               :stroke-width="2"
             />
             <ChevronDown
               v-else
-              class="size-3 flex-shrink-0 self-center text-muted-foreground transition-colors group-hover/toggle:text-brand"
+              class="size-3 flex-shrink-0 self-center text-muted-foreground transition-colors group-hover/toggle:text-foreground"
               :stroke-width="2"
             />
-            <span
-              class="text-[12px] font-medium transition-colors group-hover/toggle:text-brand"
-              >{{ family.name }}</span
-            >
-            <span class="text-[12px] text-foreground-subtle">·</span>
-            <span class="text-[12px] text-muted-foreground">{{
-              stylesLabel
+            <!-- Le nom porte la couleur de marque ; au survol, c'est le nombre
+                 de styles qui s'allume (il dit ce que le clic déplie). -->
+            <span class="text-[12px] font-medium text-brand">{{
+              family.name
             }}</span>
+            <span class="text-[12px] text-foreground-subtle">·</span>
+            <span
+              class="text-[12px] text-muted-foreground transition-colors group-hover/toggle:text-foreground"
+              >{{ stylesLabel }}</span
+            >
           </button>
           <span
             v-else
@@ -419,9 +421,13 @@ onBeforeUnmount(() => {
           <!--
             Actions au survol seulement, cœur compris (même aimé) : elles
             apparaissent toujours ensemble, à la même place.
+            « Détails » se pose sur la ligne de base du nom : c'est le seul
+            élément du groupe aligné sur sa ligne de base (`self-baseline`), donc
+            celui qui donne la sienne au groupe ; les icônes restent centrées sur
+            lui et le suivent.
           -->
           <div
-            class="flex items-center gap-1 self-center opacity-100 transition-opacity sm:opacity-0 sm:focus-within:opacity-100 sm:group-hover:opacity-100"
+            class="flex items-center gap-1 opacity-100 transition-opacity sm:opacity-0 sm:focus-within:opacity-100 sm:group-hover:opacity-100"
           >
             <LikeButton :liked="family.isLiked" @toggle="toggleLike" />
             <Button
@@ -441,6 +447,7 @@ onBeforeUnmount(() => {
             />
             <DetailsButton
               v-if="family.previewFont?.id"
+              class="self-baseline"
               :font-id="family.previewFont.id"
             />
           </div>
