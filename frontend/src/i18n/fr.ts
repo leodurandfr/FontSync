@@ -76,7 +76,9 @@ const fr: typeof en = {
     trashFamilyConfirm:
       "Les {n} styles de cette famille sortent de la bibliothèque mais restent dans la Corbeille, d'où vous pouvez les restaurer. Un Mac ne les désinstalle que si « Propager les suppressions » est activé pour cet appareil.",
     downloadFamily: "Télécharger la famille",
-    moreActions: "Plus d'actions",
+    info: "Infos",
+    showInfo: "Afficher les informations de la police",
+    hideInfo: "Masquer les informations de la police",
     onYourMacs: "Sur vos Mac",
     installedCount: "{n} sur {total}",
     offlineHint:
@@ -88,10 +90,11 @@ const fr: typeof en = {
     selectedStyle: "Style choisi : {name}",
     axes: "Axes",
     styles: "Styles",
-    stylesHint: "Cliquer un style pour l'afficher",
+    stylesHint: "Cliquer une graisse pour l'afficher",
+    weightSelect: "Graisse",
+    allWeights: "Toutes",
     stylesCount: "{n} style | {n} styles",
     variableCount: "+ {n} variable | + {n} variables",
-    sharedTextHint: "Même texte que la bibliothèque · cliquer pour le modifier",
     glyphCount: "{n} glyphes dans la police",
     glyphSearch: "Caractère ou U+…",
     showAll: "Tout afficher",
@@ -101,6 +104,7 @@ const fr: typeof en = {
       paragraph: "Paragraphe",
       numbers: "Chiffres",
       alphabet: "Alphabet",
+      styles: "Toutes les graisses",
     },
     sampleTexts: {
       paragraph:

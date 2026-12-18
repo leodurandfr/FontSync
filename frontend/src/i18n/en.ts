@@ -73,7 +73,9 @@ export default {
     trashFamilyConfirm:
       "The {n} styles of this family leave the library but stay in the Trash, where you can restore them. Macs uninstall them only if “Propagate deletions” is on for that device.",
     downloadFamily: "Download family",
-    moreActions: "More actions",
+    info: "Info",
+    showInfo: "Show font information",
+    hideInfo: "Hide font information",
     onYourMacs: "On your Macs",
     installedCount: "{n} of {total}",
     offlineHint: "This Mac is offline: you can install once it reconnects.",
@@ -84,10 +86,11 @@ export default {
     selectedStyle: "Selected style: {name}",
     axes: "Axes",
     styles: "Styles",
-    stylesHint: "Click a style to preview it",
+    stylesHint: "Click a weight to show it",
+    weightSelect: "Weight",
+    allWeights: "All",
     stylesCount: "{n} style | {n} styles",
     variableCount: "+ {n} variable | + {n} variable",
-    sharedTextHint: "Same text as the library preview · click to edit",
     glyphCount: "{n} glyphs in the font",
     glyphSearch: "Character or U+…",
     showAll: "Show all",
@@ -97,6 +100,7 @@ export default {
       paragraph: "Paragraph",
       numbers: "Numbers",
       alphabet: "Alphabet",
+      styles: "All weights",
     },
     sampleTexts: {
       paragraph:
