@@ -191,12 +191,54 @@ async def test_duplicates_of_base_styles_are_not_suggested(
     await _upload(
         api_client, build_ttf(family="Acme Bold", weight_class=700), "dup.ttf"
     )
+    # Nom de style fait d'un symbole (☝︎TT Interphases) : doublon quand même.
+    await _upload(
+        api_client,
+        build_ttf(family="☝︎Acme Bold", subfamily="☝︎", weight_class=700),
+        "dup2.ttf",
+    )
     await _upload(
         api_client, build_ttf(family="Acme Light", weight_class=300), "light.ttf"
     )
     resp = await api_client.get("/api/font-families/suggestions", headers=AUTH_HEADERS)
     [suggestion] = resp.json()["items"]
     assert {f["name"] for f in suggestion["families"]} == {"Acme", "Acme Light"}
+
+
+@pytest.mark.asyncio
+async def test_same_weight_but_other_style_is_not_a_duplicate(
+    api_client: AsyncClient,
+) -> None:
+    """LTC Goudy Oldstyle : la base a « Cursive Bold » (700) et « SC Italic »
+    (400 italique) ; « Goudy Bold » et « Goudy Italic » ne les doublent pas."""
+    await _upload(api_client, build_ttf(family="Goudy"), "g.ttf")
+    await _upload(
+        api_client,
+        build_ttf(family="Goudy", subfamily="Cursive Bold", weight_class=700),
+        "gcb.ttf",
+    )
+    await _upload(
+        api_client,
+        build_ttf(family="Goudy", subfamily="SC Italic", italic=True),
+        "gsci.ttf",
+    )
+    await _upload(
+        api_client,
+        build_ttf(family="Goudy Bold", subfamily="Bold", weight_class=700),
+        "gb.ttf",
+    )
+    await _upload(
+        api_client,
+        build_ttf(family="Goudy Italic", subfamily="Italic", italic=True),
+        "gi.ttf",
+    )
+    resp = await api_client.get("/api/font-families/suggestions", headers=AUTH_HEADERS)
+    [suggestion] = resp.json()["items"]
+    assert {f["name"] for f in suggestion["families"]} == {
+        "Goudy",
+        "Goudy Bold",
+        "Goudy Italic",
+    }
 
 
 # ---------- Fusion ----------

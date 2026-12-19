@@ -100,6 +100,24 @@ def family_base(name: str) -> tuple[str, bool]:
     return strip_style_words(name.strip())
 
 
+# Mots qui ne disent rien du style : « Acme Bold » / Regular est le Bold d'Acme.
+NEUTRAL_STYLE_WORDS = frozenset({"regular", "normal", "roman", "plain", "standard"})
+
+
+def style_signature(family_name: str, style_name: str | None) -> frozenset[str]:
+    """Mots du style complet d'une police : ceux retirés du nom de famille plus
+    ceux de son nom de style, sans les mots neutres ni les symboles. « Acme Bold » / Regular et
+    « Acme » / Bold donnent tous deux {bold} ; « Cursive Bold » reste distinct
+    de « Bold »."""
+    base, stripped = family_base(family_name)
+    suffix = family_name.strip()[len(base) :] if stripped else ""
+    words = f"{suffix} {style_name or ''}".casefold().split()
+    # Un symbole seul (☝︎TT Interphases : nom de style « ☝︎ ») ne dit rien.
+    return frozenset(
+        w for w in words if w not in NEUTRAL_STYLE_WORDS and any(c.isalnum() for c in w)
+    )
+
+
 def suggestion_key(slugs: list[str]) -> str:
     """Identité stable d'une suggestion : slugs triés, joints par « + »."""
     return "+".join(sorted(slugs))
@@ -164,8 +182,10 @@ async def compute_suggestions(db: AsyncSession) -> list[Suggestion]:
 
     families: dict[uuid.UUID, SuggestedFamily] = {}
     preview_rank: dict[uuid.UUID, tuple[int, int]] = {}
-    # (graisse, italique) de chaque famille : repérer un doublon déguisé.
-    styles: dict[uuid.UUID, set[tuple[int, bool]]] = {}
+    # (graisse, italique, mots du style) de chaque famille : repérer un
+    # doublon déguisé. Le nom du style compte : « Cursive Bold » n'est pas un
+    # doublon de « Bold » (LTC Goudy Oldstyle).
+    styles: dict[uuid.UUID, set[tuple[int, bool, frozenset[str]]]] = {}
     for family, font in rows:
         entry = families.get(family.id)
         if entry is None:
@@ -181,7 +201,13 @@ async def compute_suggestions(db: AsyncSession) -> list[Suggestion]:
             )
         entry.style_count += 1
         styles.setdefault(entry.id, set()).add(
-            (font.weight_class or 400, font.is_italic)
+            (
+                font.weight_class or 400,
+                font.is_italic,
+                style_signature(
+                    family.name, font.style_name_override or font.subfamily_name
+                ),
+            )
         )
         entry.is_variable = entry.is_variable or font.is_variable
         rank = (abs((font.weight_class or 400) - 400), 1 if font.is_italic else 0)
