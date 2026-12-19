@@ -4,6 +4,7 @@ import { useI18n } from "vue-i18n";
 import { ChevronRight, Layers, Loader2, Search, X } from "lucide-vue-next";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Panel } from "@/components/ui/panel";
 import { SectionLabel } from "@/components/ui/section-label";
@@ -196,54 +197,6 @@ async function mergeSelection() {
           />
         </div>
 
-        <Panel
-          v-if="store.selectedFamilies.length > 0"
-          class="space-y-3 p-4"
-          data-testid="merge-panel"
-        >
-          <div class="flex items-center justify-between">
-            <p class="text-[13px] font-medium">
-              {{ t("curation.selected", { n: store.selectedFamilies.length }) }}
-            </p>
-            <Button variant="ghost" size="sm" @click="store.clearSelection()">
-              <X class="mr-1 size-3.5" />{{ t("curation.clear") }}
-            </Button>
-          </div>
-          <template v-if="store.selectedFamilies.length >= 2">
-            <p class="text-xs text-muted-foreground">
-              {{ t("curation.keepWhich") }}
-            </p>
-            <div class="flex flex-wrap gap-2">
-              <Button
-                v-for="f in store.selectedFamilies"
-                :key="f.id"
-                size="sm"
-                :variant="targetId === f.id ? 'default' : 'outline'"
-                @click="pickTarget(f.id)"
-                >{{ f.name }}</Button
-              >
-            </div>
-            <form class="flex gap-2" @submit.prevent="mergeSelection">
-              <Input
-                v-model="mergeName"
-                class="h-8 text-[13px]"
-                :aria-label="t('curation.familyName')"
-              />
-              <Button type="submit" size="sm" :disabled="!canMerge">
-                <Layers class="mr-1.5 size-3.5" />
-                {{
-                  t("curation.mergeSelection", {
-                    n: store.selectedFamilies.length,
-                  })
-                }}
-              </Button>
-            </form>
-          </template>
-          <p v-else class="text-xs text-muted-foreground">
-            {{ t("curation.selectMore") }}
-          </p>
-        </Panel>
-
         <div v-if="store.loadingFamilies" class="space-y-2">
           <Skeleton v-for="i in 6" :key="i" class="h-11 w-full rounded-lg" />
         </div>
@@ -255,12 +208,11 @@ async function mergeSelection() {
             data-testid="family-row"
           >
             <div class="flex items-center gap-3 px-3 py-2">
-              <input
-                type="checkbox"
-                class="size-4 shrink-0 accent-primary"
-                :checked="store.selected.has(f.id)"
+              <Checkbox
+                class="size-[18px] rounded-[5px] border-[1.5px] border-muted-foreground data-[state=checked]:border-brand data-[state=checked]:bg-brand data-[state=checked]:text-white"
+                :model-value="store.selected.has(f.id)"
                 :aria-label="f.name"
-                @change="store.toggleSelected(f)"
+                @update:model-value="store.toggleSelected(f)"
               />
               <button
                 type="button"
@@ -297,6 +249,71 @@ async function mergeSelection() {
             }}
           </p>
         </div>
+        <!--
+          Barre de fusion collée en bas de la zone visible, et posée en fin de
+          liste dans le flux : la cocher ne décale aucune ligne au-dessus.
+        -->
+        <Panel
+          v-if="store.selectedFamilies.length > 0"
+          class="sticky bottom-4 z-20 space-y-3 p-3 shadow-xl"
+          data-testid="merge-panel"
+        >
+          <div class="flex items-start gap-3">
+            <div class="min-w-0 flex-1 space-y-2">
+              <p class="text-[13px] font-medium">
+                {{
+                  t("curation.selected", { n: store.selectedFamilies.length })
+                }}
+                <span class="ml-1 font-normal text-muted-foreground">{{
+                  store.selectedFamilies.length >= 2
+                    ? t("curation.keepWhich")
+                    : t("curation.selectMore")
+                }}</span>
+              </p>
+              <div
+                v-if="store.selectedFamilies.length >= 2"
+                class="scrollbar-thin flex max-h-[4.5rem] flex-wrap gap-1.5 overflow-y-auto"
+              >
+                <Button
+                  v-for="f in store.selectedFamilies"
+                  :key="f.id"
+                  size="sm"
+                  class="h-7"
+                  :variant="targetId === f.id ? 'default' : 'outline'"
+                  @click="pickTarget(f.id)"
+                  >{{ f.name }}</Button
+                >
+              </div>
+            </div>
+            <Button
+              variant="ghost"
+              size="sm"
+              class="-mr-1 -mt-1 shrink-0"
+              @click="store.clearSelection()"
+            >
+              <X class="mr-1 size-3.5" />{{ t("curation.clear") }}
+            </Button>
+          </div>
+          <form
+            v-if="store.selectedFamilies.length >= 2"
+            class="flex gap-2"
+            @submit.prevent="mergeSelection"
+          >
+            <Input
+              v-model="mergeName"
+              class="h-8 text-[13px]"
+              :aria-label="t('curation.familyName')"
+            />
+            <Button type="submit" size="sm" :disabled="!canMerge">
+              <Layers class="mr-1.5 size-3.5" />
+              {{
+                t("curation.mergeSelection", {
+                  n: store.selectedFamilies.length,
+                })
+              }}
+            </Button>
+          </form>
+        </Panel>
       </section>
     </div>
   </div>

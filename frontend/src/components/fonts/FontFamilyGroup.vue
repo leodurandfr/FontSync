@@ -379,7 +379,7 @@ onBeforeUnmount(() => {
     <div
       v-else
       class="transition-[padding] duration-200 ease-out"
-      :class="open ? 'pb-0' : 'pb-4'"
+      :class="open ? 'pb-0' : 'pb-5'"
       :style="{ '--word-shift': `${wordShift}px` }"
     >
       <!--
@@ -390,7 +390,7 @@ onBeforeUnmount(() => {
         l'air sous le bandeau collé et -mb-2 le reprend : la mise en page fermée
         ne bouge pas.
       -->
-      <div ref="stickySentinelRef" class="h-5" aria-hidden="true" />
+      <div ref="stickySentinelRef" class="h-6" aria-hidden="true" />
       <!-- Trait sous le bandeau collé : une ombre de 1px, pas une bordure, pour
            que rien ne bouge d'un pixel quand il apparaît. -->
       <div
@@ -503,7 +503,7 @@ onBeforeUnmount(() => {
         -->
         <div
           ref="layerARef"
-          class="border-t border-transparent px-4 py-4 transition-[opacity,translate] duration-200 ease-out sm:px-8"
+          class="border-t border-transparent px-4 pb-4 pt-3 transition-[opacity,translate] duration-200 ease-out sm:px-8"
           :class="
             revealed
               ? 'pointer-events-none translate-y-[var(--word-shift)] opacity-0'

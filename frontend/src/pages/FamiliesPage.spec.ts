@@ -169,8 +169,8 @@ describe("FamiliesPage", () => {
   it("sélection manuelle : garde par défaut la famille la plus fournie", async () => {
     const calls = stubApi();
     const root = await render();
-    const boxes = root.querySelectorAll<HTMLInputElement>(
-      '[data-testid="family-row"] input[type="checkbox"]',
+    const boxes = root.querySelectorAll<HTMLButtonElement>(
+      '[data-testid="family-row"] [role="checkbox"]',
     );
     expect(boxes).toHaveLength(2);
     boxes[1]!.click();

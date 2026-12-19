@@ -197,13 +197,17 @@
  * suit le thème clair/sombre) ; piste transparente, pas de boutons fléchés.
  */
 @layer utilities {
-  .scrollbar-thin {
-    scrollbar-width: thin;
-    scrollbar-color: var(--foreground-subtle) transparent;
+  /* Firefox seulement : Chrome ≥ 121 ignore les pseudo-éléments webkit dès
+     que `scrollbar-width` est posé, et perdrait le grossissement au survol. */
+  @supports not selector(::-webkit-scrollbar) {
+    .scrollbar-thin {
+      scrollbar-width: thin;
+      scrollbar-color: var(--foreground-subtle) transparent;
+    }
   }
   .scrollbar-thin::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
+    width: 10px;
+    height: 10px;
   }
   .scrollbar-thin::-webkit-scrollbar-track {
     background: transparent;
@@ -211,11 +215,14 @@
   .scrollbar-thin::-webkit-scrollbar-thumb {
     background-color: var(--foreground-subtle);
     border-radius: 9999px;
-    /* Marge transparente autour du thumb pour l'affiner visuellement. */
-    border: 2px solid transparent;
+    /* Marge transparente autour du thumb : 4px visibles au repos. */
+    border: 3px solid transparent;
     background-clip: content-box;
   }
-  .scrollbar-thin::-webkit-scrollbar-thumb:hover {
+  /* Survol : le thumb s'épaissit (6px) et se contraste. */
+  .scrollbar-thin::-webkit-scrollbar-thumb:hover,
+  .scrollbar-thin::-webkit-scrollbar-thumb:active {
+    border-width: 2px;
     background-color: var(--muted-foreground);
   }
 }
